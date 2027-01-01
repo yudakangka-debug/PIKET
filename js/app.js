@@ -422,7 +422,6 @@
     const tamuToday = state.tamu.filter((t) => String(t.tanggal).slice(0, 10) === today);
     const tamuActive = state.tamu.filter((t) => t.status === 'Berkunjung');
 
-    const today = CFG.todayStr();
     const kelToday = CFG.getKelompokForDate(today);
     const grpToday = CFG.OFFICIAL_GROUPS.find((g) => g.kelompok === kelToday);
     const jadwalTodaySaved = state.jadwal.filter((j) => String(j.tanggal).slice(0, 10) === today);
