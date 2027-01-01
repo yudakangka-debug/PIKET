@@ -342,6 +342,38 @@ textarea { resize: vertical; }
   padding-top: 6px;
   border-top: 1px solid var(--border-subtle);
 }
+.password-field-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.password-field-wrap input {
+  padding-right: 44px;
+}
+.password-eye-btn {
+  position: absolute;
+  right: 6px;
+  background: transparent;
+  border: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.password-eye-btn:hover { background: rgba(11, 93, 98, 0.08); }
+.login-error-box {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+  border-radius: 10px;
+  padding: 10px 13px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
 
 .auth-hero {
   background:

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=2.7.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.7.1" />
 </head>
 <body>
   <!-- Toast Notification Container -->
@@ -84,12 +84,16 @@
           <form id="form-login-password" class="form-stack">
             <div class="form-group">
               <label for="login-username">Username</label>
-              <input type="text" id="login-username" required autocomplete="username" placeholder="Masukkan username Anda" />
+              <input type="text" id="login-username" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Contoh: admin" />
             </div>
             <div class="form-group">
               <label for="login-password">Password</label>
-              <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan password" />
+              <div class="password-field-wrap">
+                <input type="password" id="login-password" required autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Masukkan password" />
+                <button type="button" class="password-eye-btn" id="btn-toggle-login-pass" aria-label="Tampilkan password" title="Tampilkan / Sembunyikan Password">👁</button>
+              </div>
             </div>
+            <div id="login-error-box" class="login-error-box" hidden></div>
             <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-password">
               Masuk
             </button>
@@ -1525,10 +1529,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.7.0"></script>
-  <script defer src="js/api.js?v=2.7.0"></script>
-  <script defer src="js/face-auth.js?v=2.7.0"></script>
-  <script defer src="js/reports.js?v=2.7.0"></script>
-  <script defer src="js/app.js?v=2.7.0"></script>
+  <script defer src="js/config.js?v=2.7.1"></script>
+  <script defer src="js/api.js?v=2.7.1"></script>
+  <script defer src="js/face-auth.js?v=2.7.1"></script>
+  <script defer src="js/reports.js?v=2.7.1"></script>
+  <script defer src="js/app.js?v=2.7.1"></script>
 </body>
 </html>

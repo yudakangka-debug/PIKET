@@ -280,11 +280,11 @@ window.SIPIKET_FACE = (() => {
           if (onOvalState) onOvalState('warn');
           if (onStatus) onStatus(`Terdeteksi ${res.count} wajah. Pastikan hanya 1 orang di depan kamera.`);
           collectedDescriptors = [];
-        } else if (res.widthRatio < 0.16) {
+        } else if (res.widthRatio < 0.12) {
           drawOverlay(videoEl, canvasEl, res, '#f59e0b');
           if (onOvalState) onOvalState('warn');
           if (onStatus) onStatus('Wajah terlalu jauh. Mohon dekatkan sedikit ke kamera.');
-        } else if (res.score < 0.70) {
+        } else if (res.score < 0.60) {
           drawOverlay(videoEl, canvasEl, res, '#f59e0b');
           if (onOvalState) onOvalState('warn');
           if (onStatus) onStatus('Pencahayaan kurang jelas. Hadapkan wajah lurus ke kamera.');
@@ -306,14 +306,14 @@ window.SIPIKET_FACE = (() => {
               livenessPassed = true;
             }
 
-            // Alternatif Liveness: gerak hidung alami antar frame (>= 14px) agar pengguna berkacamata tetap lancar
+            // Alternatif Liveness: gerak hidung alami antar frame (>= 14px) agar pengguna berkacamata & HP tetap lancar
             const nose = res.detection.landmarks.getNose()[3];
             noseHistory.push({ x: nose.x, y: nose.y });
-            if (noseHistory.length > 10) noseHistory.shift();
-            if (!livenessPassed && noseHistory.length >= 5) {
+            if (noseHistory.length > 8) noseHistory.shift();
+            if (!livenessPassed && noseHistory.length >= 3) {
               const xs = noseHistory.map((p) => p.x);
               const spread = Math.max(...xs) - Math.min(...xs);
-              if (spread >= 22) {
+              if (spread >= 14) {
                 livenessPassed = true;
               }
             }
@@ -385,7 +385,7 @@ window.SIPIKET_FACE = (() => {
       if (!running || !activeStream) return;
       try {
         const res = await detectSingleFace(videoEl);
-        if (res && res.status === 'OK' && res.score >= 0.72 && res.widthRatio >= 0.16) {
+        if (res && res.status === 'OK' && res.score >= 0.62 && res.widthRatio >= 0.12) {
           latestValid = res;
           drawOverlay(videoEl, canvasEl, res, '#10b981');
           if (onFrameState) onFrameState({ ready: true, score: res.score, message: 'Wajah jelas & siap diambil!' });
@@ -394,7 +394,7 @@ window.SIPIKET_FACE = (() => {
           drawOverlay(videoEl, canvasEl, res && res.status === 'OK' ? res : null, '#f59e0b');
           let msg = 'Posisikan wajah di tengah bingkai oval...';
           if (res && res.status === 'MULTI_FACE') msg = 'Terdeteksi lebih dari 1 wajah. Pastikan hanya 1 orang.';
-          else if (res && res.status === 'OK' && res.widthRatio < 0.16) msg = 'Dekatkan wajah sedikit ke kamera.';
+          else if (res && res.status === 'OK' && res.widthRatio < 0.12) msg = 'Dekatkan wajah sedikit ke kamera.';
           else if (res && res.status === 'OK') msg = 'Cahaya kurang jelas, hadapkan wajah lebih stabil.';
           if (onFrameState) onFrameState({ ready: false, score: res && res.score ? res.score : 0, message: msg });
         }

@@ -149,8 +149,13 @@
         if (boot.settings) state.settings = { ...CFG.DEFAULT_SETTINGS, ...boot.settings };
         applyBranding();
 
+        const hasFaces = Number(boot.enrolledFacesCount || 0) > 0;
         const emptyNotice = $('#face-empty-notice');
-        if (emptyNotice) emptyNotice.hidden = Number(boot.enrolledFacesCount || 0) > 0;
+        if (emptyNotice) emptyNotice.hidden = hasFaces;
+        // Jika belum ada 1 pun wajah terdaftar, otomatis buka tab Username & Password agar langsung bisa login
+        if (!hasFaces && !session) {
+          switchAuthTab('password');
+        }
 
         if (boot.needsSetup && API.isOnlineMode()) {
           // Spreadsheet baru: tampilkan wizard aktivasi Admin pertama
@@ -226,7 +231,7 @@
             API.setSession({ token: res.token, user: res.user });
             const conf = res.match ? `${res.match.confidence}%` : 'Tinggi';
             toast(`Wajah dikenali! Selamat datang, ${res.user.nama_lengkap} (${res.user.role}) • Akurasi ${conf}`, 'success');
-            await enterApp();
+            await enterApp(res.user);
             return true;
           } else {
             statusEl.textContent = res.error || 'Wajah tidak dikenali. Coba posisikan ulang.';
@@ -271,14 +276,35 @@
   /* ==========================================================================
    * ENTER APP & LOAD ALL DATA
    * ========================================================================== */
-  async function enterApp() {
+  async function enterApp(prefetchedUser = null) {
     stopFaceLogin();
+
+    // Tampilkan Dashboard secara INSTAN jika profil user baru saja terverifikasi (tidak tunggu 7 detik di layar login!)
+    const curSess = API.getSession();
+    const immediateUser = prefetchedUser || (curSess ? curSess.user : null);
+    if (immediateUser) {
+      state.user = immediateUser;
+      $('#auth-screen').hidden = true;
+      $('#app-shell').hidden = false;
+      applyBranding();
+      applyRolePermissions();
+      populateStaticSelects();
+      initDefaultFilterValues();
+      renderAll();
+      navigateTo(state.activeView || 'dashboard');
+      if ($('#topbar-db-text')) $('#topbar-db-text').textContent = 'Menyinkronkan...';
+    }
+
     try {
       const res = await API.call('get_all_data');
       if (!res.ok) {
-        API.setSession(null);
-        toast(res.error || 'Sesi berakhir. Silakan login kembali.', 'error');
-        showAuthScreen();
+        if (res.code === 'UNAUTHORIZED') {
+          API.setSession(null);
+          toast(res.error || 'Sesi berakhir. Silakan login kembali.', 'error');
+          showAuthScreen();
+        } else {
+          toast(res.error || 'Gagal menyinkronkan sebagian data.', 'error');
+        }
         return;
       }
 
@@ -291,12 +317,11 @@
       state.logs = res.logs || [];
       state.settings = { ...CFG.DEFAULT_SETTINGS, ...(res.settings || {}) };
 
-      // Perbarui cache user di sesi
-      const curSess = API.getSession();
       if (curSess) API.setSession({ ...curSess, user: state.user });
 
       $('#auth-screen').hidden = true;
       $('#app-shell').hidden = false;
+      updateConnectionIndicators();
 
       applyBranding();
       applyRolePermissions();
@@ -305,8 +330,13 @@
       renderAll();
       navigateTo(state.activeView || 'dashboard');
     } catch (err) {
-      toast(`Gagal memuat data: ${err.message}`, 'error');
-      showAuthScreen();
+      updateConnectionIndicators();
+      if (!immediateUser) {
+        toast(`Gagal memuat data: ${err.message}`, 'error');
+        showAuthScreen();
+      } else {
+        toast(`Sinkronisasi tertunda (${err.message}). Klik tombol Sinkron untuk mencoba lagi.`, 'error');
+      }
     }
   }
 
@@ -1761,28 +1791,44 @@
     $('#btn-start-face-login').addEventListener('click', startFaceLogin);
     $('#btn-stop-face-login').addEventListener('click', stopFaceLogin);
 
+    // Show/Hide Password Toggle
+    $('#btn-toggle-login-pass').addEventListener('click', () => {
+      const inp = $('#login-password');
+      const isHidden = inp.type === 'password';
+      inp.type = isHidden ? 'text' : 'password';
+      $('#btn-toggle-login-pass').textContent = isHidden ? '🙈' : '👁';
+    });
+
     // Password Login
     $('#form-login-password').addEventListener('submit', async (e) => {
       e.preventDefault();
       const btn = $('#btn-submit-password');
+      const errBox = $('#login-error-box');
+      if (errBox) { errBox.hidden = true; errBox.textContent = ''; }
       btn.disabled = true;
+      btn.textContent = 'Memverifikasi akun...';
       try {
         const res = await API.call('login_password', {
-          username: $('#login-username').value.trim(),
-          password: $('#login-password').value
+          username: $('#login-username').value.trim().toLowerCase(),
+          password: $('#login-password').value.trim()
         });
         if (!res.ok) {
-          toast(res.error || 'Login gagal.', 'error');
+          const msg = res.error || 'Username atau password salah.';
+          if (errBox) { errBox.textContent = msg; errBox.hidden = false; }
+          toast(msg, 'error');
         } else {
           API.setSession({ token: res.token, user: res.user });
           toast(`Selamat datang, ${res.user.nama_lengkap} (${res.user.role})`, 'success');
           $('#form-login-password').reset();
-          await enterApp();
+          btn.textContent = 'Membuka Dashboard...';
+          await enterApp(res.user);
         }
       } catch (err) {
+        if (errBox) { errBox.textContent = err.message; errBox.hidden = false; }
         toast(err.message, 'error');
       } finally {
         btn.disabled = false;
+        btn.textContent = 'Masuk';
       }
     });
 
@@ -1819,7 +1865,7 @@
     });
 
     // Sidebar Navigation
-    $$('.nav-item').forEach((btn) => {
+    $$('.nav-item[data-view]').forEach((btn) => {
       btn.addEventListener('click', () => navigateTo(btn.dataset.view));
     });
     $$('[data-jump]').forEach((btn) => {
