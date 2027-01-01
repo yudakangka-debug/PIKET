@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=2.5.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.6.0" />
 </head>
 <body>
   <!-- Toast Notification Container -->
@@ -798,9 +798,11 @@
               <div class="form-group">
                 <label for="rep-module">Jenis Laporan</label>
                 <select id="rep-module">
+                  <option value="rekap_kehadiran">Rekap Jumlah Kehadiran per Petugas / Kelompok</option>
+                  <option value="individu">Laporan Kehadiran Individu Petugas</option>
                   <option value="gabungan">Rekap Gabungan (Buku Piket + Tamu + Jadwal + Hadir)</option>
                   <option value="piket">Buku Piket (Catatan Kejadian &amp; Dokumentasi)</option>
-                  <option value="absen">Daftar Hadir Piket (Selfie &amp; Radius GPS)</option>
+                  <option value="absen">Riwayat Daftar Hadir Harian</option>
                   <option value="tamu">Buku Tamu Instansi</option>
                   <option value="jadwal">Jadwal Piket Petugas</option>
                 </select>
@@ -810,9 +812,26 @@
                 <select id="rep-period">
                   <option value="harian">Harian</option>
                   <option value="bulanan" selected>Bulanan</option>
+                  <option value="tahunan">Tahunan (1 Tahun Penuh)</option>
                   <option value="mingguan">7 Hari Terakhir</option>
                   <option value="custom">Rentang Tanggal Custom</option>
                 </select>
+              </div>
+              <div class="form-group" id="rep-kelompok-wrap">
+                <label for="rep-kelompok">Filter Kelompok</label>
+                <select id="rep-kelompok">
+                  <option value="">Semua Kelompok (1–6)</option>
+                  <option value="Kelompok 1">Kelompok 1 (PJ: BONDOD SANTOSO, S.IP)</option>
+                  <option value="Kelompok 2">Kelompok 2 (PJ: MUTIA, SE)</option>
+                  <option value="Kelompok 3">Kelompok 3 (PJ: PIPIT PUJIATI SOBARI, S.Sos, M.M)</option>
+                  <option value="Kelompok 4">Kelompok 4 (PJ: IMAS MASITOH S)</option>
+                  <option value="Kelompok 5">Kelompok 5 (PJ: DEDY CAHYADI, S.IP, M.M)</option>
+                  <option value="Kelompok 6">Kelompok 6 (PJ: TATANG SUARSA, S.PD)</option>
+                </select>
+              </div>
+              <div class="form-group" id="rep-petugas-wrap" hidden>
+                <label for="rep-petugas">Pilih Petugas (Laporan Individu)</label>
+                <select id="rep-petugas"></select>
               </div>
               <div class="form-group" id="rep-date-single-wrap" hidden>
                 <label for="rep-date-single">Pilih Tanggal</label>
@@ -821,6 +840,10 @@
               <div class="form-group" id="rep-month-wrap">
                 <label for="rep-month">Pilih Bulan</label>
                 <input type="month" id="rep-month" />
+              </div>
+              <div class="form-group" id="rep-year-wrap" hidden>
+                <label for="rep-year">Pilih Tahun</label>
+                <input type="number" id="rep-year" min="2025" max="2035" value="2027" />
               </div>
               <div class="form-group" id="rep-date-from-wrap" hidden>
                 <label for="rep-date-from">Dari Tanggal</label>
@@ -1551,10 +1574,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.5.0"></script>
-  <script defer src="js/api.js?v=2.5.0"></script>
-  <script defer src="js/face-auth.js?v=2.5.0"></script>
-  <script defer src="js/reports.js?v=2.5.0"></script>
-  <script defer src="js/app.js?v=2.5.0"></script>
+  <script defer src="js/config.js?v=2.6.0"></script>
+  <script defer src="js/api.js?v=2.6.0"></script>
+  <script defer src="js/face-auth.js?v=2.6.0"></script>
+  <script defer src="js/reports.js?v=2.6.0"></script>
+  <script defer src="js/app.js?v=2.6.0"></script>
 </body>
 </html>

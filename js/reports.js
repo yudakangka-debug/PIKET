@@ -38,7 +38,7 @@ window.SIPIKET_REPORTS = (() => {
     }).sort((a, b) => String(a[dateField]).localeCompare(String(b[dateField])));
   }
 
-  function resolvePeriodRange(period, singleDate, monthVal, customFrom, customTo) {
+  function resolvePeriodRange(period, singleDate, monthVal, customFrom, customTo, yearVal) {
     const today = window.SIPIKET_CONFIG.todayStr();
     if (period === 'harian') {
       const d = singleDate || today;
@@ -56,22 +56,134 @@ window.SIPIKET_REPORTS = (() => {
       const to = `${m}-${String(lastDay).padStart(2, '0')}`;
       return { from, to, label: `Bulanan — ${formatMonthIndo(m)}`, slug: `bulanan_${m}` };
     }
+    if (period === 'tahunan') {
+      const yr = String(yearVal || today.slice(0, 4));
+      return { from: `${yr}-01-01`, to: `${yr}-12-31`, label: `Tahunan — Tahun ${yr} (Januari s.d. Desember)`, slug: `tahunan_${yr}` };
+    }
     const f = customFrom || today;
     const t = customTo || today;
     return { from: f, to: t, label: `Periode ${formatDateIndo(f)} s.d. ${formatDateIndo(t)}`, slug: `periode_${f}_${t}` };
   }
 
-  function buildReportDataset({ moduleType, period, singleDate, monthVal, customFrom, customTo, data }) {
-    const range = resolvePeriodRange(period, singleDate, monthVal, customFrom, customTo);
+  /**
+   * Menghitung rekap jumlah kehadiran per orang/petugas dalam rentang tanggal,
+   * menggabungkan roster resmi 6 kelompok + Jadwal_Piket + Daftar_Hadir.
+   */
+  function computeAttendanceSummary({ range, jadwal, absen, users, kelompokFilter = '', petugasFilter = '' }) {
+    const CFG = window.SIPIKET_CONFIG;
+    const today = CFG.todayStr();
+    const absenInRange = filterByRange(absen || [], 'tanggal', range.from, range.to);
+    const jadwalInRange = filterByRange(jadwal || [], 'tanggal', range.from, range.to);
+
+    const people = [];
+    CFG.OFFICIAL_GROUPS.forEach((grp) => {
+      if (kelompokFilter && grp.label !== kelompokFilter) return;
+      grp.members.forEach((mem) => {
+        if (petugasFilter && mem.nama.toUpperCase() !== petugasFilter.toUpperCase()) return;
+        const userRec = (users || []).find((u) => String(u.nama_lengkap || '').trim().toUpperCase() === mem.nama.toUpperCase());
+        people.push({
+          nama: mem.nama,
+          jabatan: mem.jabatan,
+          nip: userRec ? (userRec.nip || '-') : '-',
+          role: mem.role,
+          kelompok: grp.label,
+          kelompokNo: grp.kelompok,
+          pj: grp.pj
+        });
+      });
+    });
+
+    const allDates = [];
+    const cur = new Date(range.from + 'T00:00:00');
+    const end = new Date(range.to + 'T00:00:00');
+    let guard = 0;
+    while (cur <= end && guard < 400) {
+      allDates.push(`${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`);
+      cur.setDate(cur.getDate() + 1);
+      guard++;
+    }
+
+    return people.map((p) => {
+      const key = p.nama.toUpperCase();
+      let schedDates = jadwalInRange
+        .filter((j) => String(j.petugas_nama || '').trim().toUpperCase() === key)
+        .map((j) => String(j.tanggal || '').slice(0, 10));
+
+      if (schedDates.length === 0) {
+        schedDates = allDates.filter((d) => CFG.getKelompokForDate(d) === p.kelompokNo);
+      }
+      schedDates = Array.from(new Set(schedDates)).sort();
+
+      const myAbsen = absenInRange.filter((a) => String(a.nama_petugas || '').trim().toUpperCase() === key);
+      const absenByDate = {};
+      myAbsen.forEach((a) => { absenByDate[String(a.tanggal || '').slice(0, 10)] = a; });
+
+      let hadir = 0;
+      let tidakHadir = 0;
+      let izin = 0;
+      let mendatang = 0;
+      const details = [];
+
+      schedDates.forEach((dt) => {
+        const rec = absenByDate[dt];
+        let st = 'Terjadwal';
+        if (rec) {
+          st = rec.status;
+          if (st === 'Hadir' || st === 'Selesai Piket') hadir++;
+          else if (st === 'Tidak Hadir') tidakHadir++;
+          else izin++;
+        } else if (dt < today) {
+          st = 'Tidak Hadir (Lewat 00:00)';
+          tidakHadir++;
+        } else if (dt === today) {
+          st = 'Belum Absen (Hari Ini)';
+          mendatang++;
+        } else {
+          st = 'Terjadwal';
+          mendatang++;
+        }
+        details.push({
+          tanggal: dt,
+          hari: CFG.getDayNameId(dt),
+          kelompok: p.kelompok,
+          status: st,
+          waktu_masuk: rec ? (rec.waktu_masuk || '-') : '-',
+          waktu_pulang: rec ? (rec.waktu_pulang || '-') : '-',
+          jarak_meter: rec && rec.lat && rec.lng ? `${rec.jarak_meter} m` : '-',
+          catatan: rec ? (rec.catatan || '-') : (dt < today ? 'Tidak terkonfirmasi s.d. 00:00 WIB' : '-')
+        });
+      });
+
+      const terlaksana = hadir + tidakHadir + izin;
+      const pct = terlaksana > 0 ? Math.round((hadir / terlaksana) * 100) : 0;
+
+      return { ...p, totalJadwal: schedDates.length, terlaksana, hadir, tidakHadir, izin, mendatang, pct, details };
+    });
+  }
+
+  function buildReportDataset({ moduleType, period, singleDate, monthVal, yearVal, customFrom, customTo, kelompokFilter = '', petugasFilter = '', data }) {
+    const range = resolvePeriodRange(period, singleDate, monthVal, customFrom, customTo, yearVal);
     const piket = filterByRange(data.piket, 'tanggal', range.from, range.to);
     const tamu = filterByRange(data.tamu, 'tanggal', range.from, range.to);
     const jadwal = filterByRange(data.jadwal, 'tanggal', range.from, range.to);
     const absen = filterByRange(data.absen || [], 'tanggal', range.from, range.to);
+    const attendanceSummary = computeAttendanceSummary({
+      range,
+      jadwal: data.jadwal || [],
+      absen: data.absen || [],
+      users: data.users || [],
+      kelompokFilter: moduleType === 'rekap_kehadiran' ? kelompokFilter : '',
+      petugasFilter: moduleType === 'individu' ? petugasFilter : ''
+    });
 
     const titles = {
+      rekap_kehadiran: kelompokFilter
+        ? `LAPORAN REKAPITULASI JUMLAH KEHADIRAN PIKET — ${kelompokFilter.toUpperCase()}`
+        : 'LAPORAN REKAPITULASI JUMLAH KEHADIRAN PIKET PER PETUGAS (SEMUA KELOMPOK)',
+      individu: `LAPORAN KEHADIRAN PIKET INDIVIDU — ${(petugasFilter || 'PETUGAS').toUpperCase()}`,
       gabungan: 'LAPORAN REKAPITULASI BUKU PIKET, DAFTAR HADIR, BUKU TAMU & JADWAL PIKET',
       piket: 'LAPORAN BUKU PIKET (CATATAN KEJADIAN & DOKUMENTASI)',
-      absen: 'LAPORAN DAFTAR HADIR PIKET (SELFIE & VERIFIKASI RADIUS 100 M)',
+      absen: 'LAPORAN RIWAYAT DAFTAR HADIR PIKET',
       tamu: 'LAPORAN BUKU TAMU INSTANSI',
       jadwal: 'LAPORAN JADWAL PIKET PETUGAS'
     };
@@ -80,15 +192,122 @@ window.SIPIKET_REPORTS = (() => {
       moduleType,
       title: titles[moduleType] || titles.gabungan,
       range,
+      kelompokFilter,
+      petugasFilter,
       piket,
       absen,
       tamu,
-      jadwal
+      jadwal,
+      attendanceSummary
     };
   }
 
   function renderPreviewHTML(dataset) {
     const parts = [];
+
+    if (dataset.moduleType === 'rekap_kehadiran') {
+      const rows = dataset.attendanceSummary || [];
+      const sumHadir = rows.reduce((a, r) => a + r.hadir, 0);
+      const sumTidak = rows.reduce((a, r) => a + r.tidakHadir, 0);
+      const sumIzin = rows.reduce((a, r) => a + r.izin, 0);
+      const sumTerlaksana = rows.reduce((a, r) => a + r.terlaksana, 0);
+      const avgPct = sumTerlaksana > 0 ? Math.round((sumHadir / sumTerlaksana) * 100) : 0;
+
+      parts.push(`
+        <div class="kpi-grid" style="margin-bottom:6px;">
+          <div class="kpi-card kpi-teal"><div class="kpi-label">Jumlah Petugas</div><div class="kpi-value">${rows.length}</div><div class="kpi-sub">${escHtml(dataset.kelompokFilter || 'Seluruh 6 Kelompok')}</div></div>
+          <div class="kpi-card kpi-emerald"><div class="kpi-label">Total Kehadiran (Hadir)</div><div class="kpi-value">${sumHadir}</div><div class="kpi-sub">Tingkat hadir: ${avgPct}%</div></div>
+          <div class="kpi-card kpi-amber"><div class="kpi-label">Total Izin / Sakit / DL</div><div class="kpi-value">${sumIzin}</div><div class="kpi-sub">Berhalangan terkonfirmasi</div></div>
+          <div class="kpi-card kpi-blue"><div class="kpi-label">Total Tidak Hadir</div><div class="kpi-value">${sumTidak}</div><div class="kpi-sub">Termasuk cutoff 00:00 WIB</div></div>
+        </div>
+        <div class="table-responsive"><table class="data-table">
+          <thead>
+            <tr>
+              <th>No</th>
+              <th>Kelompok</th>
+              <th>Nama Petugas &amp; Jabatan</th>
+              <th>Total Jadwal</th>
+              <th>Hadir</th>
+              <th>Izin/Sakit</th>
+              <th>Tidak Hadir</th>
+              <th>Persentase Hadir</th>
+              <th class="text-right">Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r, i) => {
+              const barCls = r.pct >= 85 ? 'pct-high' : (r.pct >= 60 ? 'pct-mid' : 'pct-low');
+              return `
+                <tr>
+                  <td><strong>${i + 1}</strong></td>
+                  <td><span class="badge badge-teal">${escHtml(r.kelompok)}</span></td>
+                  <td><div class="cell-main">${escHtml(r.nama)}</div><div class="cell-sub">${escHtml(r.jabatan)}</div></td>
+                  <td><strong>${r.totalJadwal}</strong> <span class="muted">(${r.terlaksana} berlalu)</span></td>
+                  <td><span class="badge badge-emerald">${r.hadir}</span></td>
+                  <td><span class="badge badge-amber">${r.izin}</span></td>
+                  <td><span class="badge ${r.tidakHadir > 0 ? 'badge-danger' : 'badge-slate'}">${r.tidakHadir}</span></td>
+                  <td>
+                    <div class="pct-bar-wrap">
+                      <div class="pct-bar-track"><div class="pct-bar-fill ${barCls}" style="width:${r.pct}%;"></div></div>
+                      <strong>${r.pct}%</strong>
+                    </div>
+                  </td>
+                  <td class="text-right">
+                    <button type="button" class="btn btn-outline btn-xs" data-open-individu="${escHtml(r.nama)}">Individu &rarr;</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table></div>
+      `);
+      return parts.join('');
+    }
+
+    if (dataset.moduleType === 'individu') {
+      const person = (dataset.attendanceSummary || [])[0];
+      if (!person) {
+        return '<div class="empty-state">Pilih nama petugas pada filter di atas untuk menampilkan Laporan Kehadiran Individu.</div>';
+      }
+      parts.push(`
+        <div class="indiv-bio-card">
+          <div><small>Nama Petugas</small><strong>${escHtml(person.nama)}</strong></div>
+          <div><small>Jabatan / Peran</small><strong>${escHtml(person.jabatan)} (${escHtml(person.role)})</strong></div>
+          <div><small>Kelompok Piket</small><strong>${escHtml(person.kelompok)}</strong></div>
+          <div><small>Penanggung Jawab</small><strong>${escHtml(person.pj)}</strong></div>
+        </div>
+        <div class="kpi-grid" style="margin-bottom:4px;">
+          <div class="kpi-card kpi-teal"><div class="kpi-label">Total Jadwal Piket</div><div class="kpi-value">${person.totalJadwal}</div><div class="kpi-sub">${person.terlaksana} hari terlaksana • ${person.mendatang} mendatang</div></div>
+          <div class="kpi-card kpi-emerald"><div class="kpi-label">Jumlah Hadir</div><div class="kpi-value">${person.hadir}</div><div class="kpi-sub">Persentase kehadiran: ${person.pct}%</div></div>
+          <div class="kpi-card kpi-amber"><div class="kpi-label">Izin / Sakit / DL</div><div class="kpi-value">${person.izin}</div><div class="kpi-sub">Terkonfirmasi</div></div>
+          <div class="kpi-card kpi-blue"><div class="kpi-label">Tidak Hadir</div><div class="kpi-value">${person.tidakHadir}</div><div class="kpi-sub">Tanpa keterangan / lewat 00:00</div></div>
+        </div>
+        <h4 class="sub-heading">Rincian Kehadiran Piket — ${escHtml(dataset.range.label)}</h4>
+        <div class="table-responsive"><table class="data-table">
+          <thead><tr><th>No</th><th>Tanggal &amp; Hari</th><th>Kelompok</th><th>Status Kehadiran</th><th>Waktu Masuk/Pulang</th><th>Jarak GPS</th><th>Catatan</th></tr></thead>
+          <tbody>
+            ${person.details.length ? person.details.map((d, idx) => {
+              const cls = d.status.startsWith('Hadir') || d.status === 'Selesai Piket'
+                ? 'badge-emerald'
+                : (d.status.startsWith('Tidak Hadir') ? 'badge-danger' : (d.status === 'Terjadwal' ? 'badge-slate' : 'badge-amber'));
+              return `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td><div class="cell-main">${escHtml(d.tanggal)}</div><div class="cell-sub">${escHtml(d.hari)}</div></td>
+                  <td>${escHtml(d.kelompok)}</td>
+                  <td><span class="badge ${cls}">${escHtml(d.status)}</span></td>
+                  <td>${escHtml(d.waktu_masuk)}${d.waktu_pulang && d.waktu_pulang !== '-' ? ` – ${escHtml(d.waktu_pulang)}` : ''}</td>
+                  <td>${escHtml(d.jarak_meter)}</td>
+                  <td>${escHtml(d.catatan)}</td>
+                </tr>
+              `;
+            }).join('') : '<tr><td colspan="7" class="empty-state">Tidak ada jadwal piket pada periode ini.</td></tr>'}
+          </tbody>
+        </table></div>
+      `);
+      return parts.join('');
+    }
+
     parts.push(`
       <div class="kpi-grid" style="margin-bottom:4px;">
         <div class="kpi-card kpi-teal"><div class="kpi-label">Total Kejadian Piket</div><div class="kpi-value">${dataset.piket.length}</div><div class="kpi-sub">${dataset.piket.filter(x => x.status === 'Terverifikasi').length} terverifikasi PJ</div></div>
@@ -207,6 +426,85 @@ window.SIPIKET_REPORTS = (() => {
     const printEl = document.getElementById('print-area');
     const todayFormatted = formatDateIndo(window.SIPIKET_CONFIG.todayStr());
     const sections = [];
+
+    if (dataset.moduleType === 'rekap_kehadiran') {
+      const rows = dataset.attendanceSummary || [];
+      sections.push(`
+        <div class="print-section-title">REKAPITULASI JUMLAH KEHADIRAN PIKET PER PETUGAS (${rows.length} Pegawai)</div>
+        <table class="print-table">
+          <thead>
+            <tr>
+              <th style="width:26px;">No</th>
+              <th style="width:82px;">Kelompok</th>
+              <th>Nama Petugas</th>
+              <th style="width:125px;">Jabatan</th>
+              <th style="width:55px;">Jadwal</th>
+              <th style="width:50px;">Hadir</th>
+              <th style="width:55px;">Izin/Skt</th>
+              <th style="width:65px;">Tdk Hadir</th>
+              <th style="width:60px;">% Hadir</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows.map((r, idx) => `
+              <tr>
+                <td>${idx + 1}</td>
+                <td>${escHtml(r.kelompok)}</td>
+                <td><strong>${escHtml(r.nama)}</strong></td>
+                <td>${escHtml(r.jabatan)}</td>
+                <td style="text-align:center;">${r.totalJadwal}</td>
+                <td style="text-align:center;"><strong>${r.hadir}</strong></td>
+                <td style="text-align:center;">${r.izin}</td>
+                <td style="text-align:center;">${r.tidakHadir}</td>
+                <td style="text-align:center;"><strong>${r.pct}%</strong></td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `);
+    }
+
+    if (dataset.moduleType === 'individu') {
+      const p = (dataset.attendanceSummary || [])[0];
+      if (p) {
+        sections.push(`
+          <table class="print-table" style="margin-bottom:10px;">
+            <tbody>
+              <tr><td style="width:140px;"><strong>Nama Petugas</strong></td><td>${escHtml(p.nama)}</td><td style="width:140px;"><strong>Kelompok Piket</strong></td><td>${escHtml(p.kelompok)}</td></tr>
+              <tr><td><strong>Jabatan / Peran</strong></td><td>${escHtml(p.jabatan)} (${escHtml(p.role)})</td><td><strong>Penanggung Jawab</strong></td><td>${escHtml(p.pj)}</td></tr>
+              <tr><td><strong>Total Jadwal</strong></td><td>${p.totalJadwal} hari (${p.terlaksana} terlaksana)</td><td><strong>Rekap Kehadiran</strong></td><td><strong>Hadir: ${p.hadir} (${p.pct}%)</strong> • Izin: ${p.izin} • Tidak Hadir: ${p.tidakHadir}</td></tr>
+            </tbody>
+          </table>
+          <div class="print-section-title">RINCIAN KEHADIRAN PIKET INDIVIDU</div>
+          <table class="print-table">
+            <thead>
+              <tr>
+                <th style="width:28px;">No</th>
+                <th style="width:95px;">Tanggal</th>
+                <th style="width:72px;">Hari</th>
+                <th style="width:130px;">Status Kehadiran</th>
+                <th style="width:95px;">Waktu</th>
+                <th style="width:75px;">Jarak GPS</th>
+                <th>Catatan</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${p.details.length ? p.details.map((d, idx) => `
+                <tr>
+                  <td>${idx + 1}</td>
+                  <td>${escHtml(d.tanggal)}</td>
+                  <td>${escHtml(d.hari)}</td>
+                  <td><strong>${escHtml(d.status)}</strong></td>
+                  <td>${escHtml(d.waktu_masuk)}${d.waktu_pulang && d.waktu_pulang !== '-' ? ' - ' + escHtml(d.waktu_pulang) : ''}</td>
+                  <td>${escHtml(d.jarak_meter)}</td>
+                  <td>${escHtml(d.catatan)}</td>
+                </tr>
+              `).join('') : '<tr><td colspan="7" style="text-align:center;">Tidak ada jadwal piket pada periode ini.</td></tr>'}
+            </tbody>
+          </table>
+        `);
+      }
+    }
 
     if (dataset.moduleType === 'gabungan' || dataset.moduleType === 'piket') {
       sections.push(`
@@ -416,6 +714,40 @@ window.SIPIKET_REPORTS = (() => {
 
     let y = 46;
 
+    if (dataset.moduleType === 'rekap_kehadiran') {
+      const rows = dataset.attendanceSummary || [];
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text(`REKAP JUMLAH KEHADIRAN PIKET PER PETUGAS (${rows.length} pegawai)`, 14, y);
+      doc.autoTable({
+        startY: y + 2,
+        head: [['No', 'Kelompok', 'Nama Petugas', 'Jabatan', 'Total Jadwal', 'Terlaksana', 'Hadir', 'Izin/Sakit', 'Tidak Hadir', '% Hadir']],
+        body: rows.map((r, i) => [i + 1, r.kelompok, r.nama, r.jabatan, r.totalJadwal, r.terlaksana, r.hadir, r.izin, r.tidakHadir, `${r.pct}%`]),
+        styles: { fontSize: 8, cellPadding: 2 },
+        headStyles: { fillColor: [15, 81, 86], textColor: 255 }
+      });
+      y = doc.lastAutoTable.finalY + 10;
+    }
+
+    if (dataset.moduleType === 'individu') {
+      const p = (dataset.attendanceSummary || [])[0];
+      if (p) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text(`INDIVIDU: ${p.nama} (${p.jabatan}) — ${p.kelompok} | Hadir: ${p.hadir}/${p.terlaksana} (${p.pct}%) | Izin: ${p.izin} | Tidak Hadir: ${p.tidakHadir}`, 14, y);
+        doc.autoTable({
+          startY: y + 3,
+          head: [['No', 'Tanggal', 'Hari', 'Kelompok', 'Status Kehadiran', 'Waktu Masuk/Pulang', 'Jarak GPS', 'Catatan']],
+          body: p.details.length
+            ? p.details.map((d, i) => [i + 1, d.tanggal, d.hari, d.kelompok, d.status, `${d.waktu_masuk} - ${d.waktu_pulang}`, d.jarak_meter, d.catatan])
+            : [['-', 'Tidak ada jadwal pada periode ini', '', '', '', '', '', '']],
+          styles: { fontSize: 8, cellPadding: 2 },
+          headStyles: { fillColor: [15, 81, 86], textColor: 255 }
+        });
+        y = doc.lastAutoTable.finalY + 10;
+      }
+    }
+
     if (dataset.moduleType === 'gabungan' || dataset.moduleType === 'piket') {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(10);
@@ -536,7 +868,21 @@ window.SIPIKET_REPORTS = (() => {
 
   function exportDatasetCSV(dataset) {
     const slug = dataset.range.slug;
-    if (dataset.moduleType === 'piket') {
+    if (dataset.moduleType === 'rekap_kehadiran') {
+      downloadCSV(
+        `SIPIKET_Rekap_Kehadiran_Petugas_${slug}.csv`,
+        ['No', 'Kelompok', 'Penanggung Jawab', 'Nama Petugas', 'Jabatan', 'Total Jadwal', 'Terlaksana', 'Hadir', 'Izin/Sakit', 'Tidak Hadir', 'Persentase Hadir (%)'],
+        (dataset.attendanceSummary || []).map((r, i) => [i + 1, r.kelompok, r.pj, r.nama, r.jabatan, r.totalJadwal, r.terlaksana, r.hadir, r.izin, r.tidakHadir, r.pct])
+      );
+    } else if (dataset.moduleType === 'individu') {
+      const p = (dataset.attendanceSummary || [])[0];
+      if (!p) return;
+      downloadCSV(
+        `SIPIKET_Kehadiran_Individu_${p.nama.replace(/[^a-zA-Z0-9]+/g, '_')}_${slug}.csv`,
+        ['Nama Petugas', 'Jabatan', 'Kelompok', 'Tanggal', 'Hari', 'Status Kehadiran', 'Waktu Masuk', 'Waktu Pulang', 'Jarak GPS', 'Catatan'],
+        p.details.map((d) => [p.nama, p.jabatan, d.kelompok, d.tanggal, d.hari, d.status, d.waktu_masuk, d.waktu_pulang, d.jarak_meter, d.catatan])
+      );
+    } else if (dataset.moduleType === 'piket') {
       downloadCSV(
         `SIPIKET_Buku_Piket_${slug}.csv`,
         ['ID', 'Tanggal', 'Waktu', 'Kelompok/Shift', 'Area Kejadian', 'Petugas', 'Unit Bidang', 'Kategori', 'Prioritas', 'Lokasi', 'GPS Lat', 'GPS Lng', 'Uraian Kejadian', 'Tindak Lanjut', 'Status', 'Verifikasi Oleh', 'Catatan PJ'],

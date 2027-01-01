@@ -363,12 +363,75 @@
     fillSelect('piket-filter-kategori', CFG.KATEGORI_PIKET, true);
     fillSelect('tamu-tujuan', CFG.UNIT_BIDANG);
 
-    // Dropdown pilih petugas di modal jadwal
+    // Dropdown pilih petugas di modal jadwal & Laporan Individu
     const selPetugas = $('#jadwal-petugas-select');
     if (selPetugas) {
       selPetugas.innerHTML = '<option value="">-- Ketik Manual --</option>' +
         state.users.map((u) => `<option value="${REP.escHtml(u.id)}" data-nama="${REP.escHtml(u.nama_lengkap)}" data-unit="${REP.escHtml(u.unit_bidang)}">${REP.escHtml(u.nama_lengkap)} (${REP.escHtml(u.role)})</option>`).join('');
     }
+    populateReportRoleControls();
+  }
+
+  function findMyOfficialGroupLabel() {
+    if (!state.user) return '';
+    const myName = String(state.user.nama_lengkap || '').trim().toUpperCase();
+    for (const grp of CFG.OFFICIAL_GROUPS) {
+      if (grp.members.some((m) => m.nama.toUpperCase() === myName)) return grp.label;
+    }
+    return '';
+  }
+
+  function populateReportRoleControls() {
+    if (!state.user) return;
+    const role = state.user.role;
+    const myKel = findMyOfficialGroupLabel();
+    const selMod = $('#rep-module');
+    const selKel = $('#rep-kelompok');
+    const selPet = $('#rep-petugas');
+
+    // Bangun daftar 37 pegawai untuk dropdown Laporan Individu (sesuai peran)
+    if (selPet) {
+      const options = [];
+      CFG.OFFICIAL_GROUPS.forEach((grp) => {
+        if (role === 'Penanggung Jawab' && myKel && grp.label !== myKel) return;
+        grp.members.forEach((mem) => {
+          if (role === 'Petugas' && mem.nama.toUpperCase() !== String(state.user.nama_lengkap || '').trim().toUpperCase()) return;
+          options.push(`<option value="${REP.escHtml(mem.nama)}">${REP.escHtml(mem.nama)} — ${REP.escHtml(grp.label)} (${REP.escHtml(mem.jabatan)})</option>`);
+        });
+      });
+      if (role === 'Petugas' && options.length === 0) {
+        options.push(`<option value="${REP.escHtml(state.user.nama_lengkap)}">${REP.escHtml(state.user.nama_lengkap)}</option>`);
+      }
+      selPet.innerHTML = options.join('');
+    }
+
+    // Batasi & set default sesuai peran (Admin / PJ / Petugas)
+    if (role === 'Petugas') {
+      // Petugas fokus ke Laporan Individu pribadinya (sembunyikan rekap semua orang)
+      if (selMod) {
+        const optRekap = selMod.querySelector('option[value="rekap_kehadiran"]');
+        if (optRekap) optRekap.hidden = true;
+        if (selMod.value === 'rekap_kehadiran') selMod.value = 'individu';
+      }
+      if (selPet) selPet.disabled = true;
+    } else if (role === 'Penanggung Jawab') {
+      if (selMod) {
+        const optRekap = selMod.querySelector('option[value="rekap_kehadiran"]');
+        if (optRekap) optRekap.hidden = false;
+      }
+      if (selKel && myKel) {
+        selKel.value = myKel;
+      }
+      if (selPet) selPet.disabled = false;
+    } else {
+      // Admin: akses penuh semua kelompok & semua individu
+      if (selMod) {
+        const optRekap = selMod.querySelector('option[value="rekap_kehadiran"]');
+        if (optRekap) optRekap.hidden = false;
+      }
+      if (selPet) selPet.disabled = false;
+    }
+    syncReportPeriodInputs();
   }
 
   function initDefaultFilterValues() {
@@ -1511,30 +1574,49 @@
    * REPORTS VIEW
    * ========================================================================== */
   function getCurrentReportDataset() {
+    const mod = $('#rep-module').value;
+    const kelFilter = $('#rep-kelompok') ? $('#rep-kelompok').value : '';
+    const petFilter = $('#rep-petugas') ? $('#rep-petugas').value : (state.user ? state.user.nama_lengkap : '');
     return REP.buildReportDataset({
-      moduleType: $('#rep-module').value,
+      moduleType: mod,
       period: $('#rep-period').value,
       singleDate: $('#rep-date-single').value,
       monthVal: $('#rep-month').value,
+      yearVal: $('#rep-year') ? $('#rep-year').value : '2027',
       customFrom: $('#rep-date-from').value,
       customTo: $('#rep-date-to').value,
-      data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal, absen: state.absen }
+      kelompokFilter: kelFilter,
+      petugasFilter: petFilter,
+      data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal, absen: state.absen, users: state.users }
     });
   }
 
   function syncReportPeriodInputs() {
     const p = $('#rep-period').value;
+    const mod = $('#rep-module').value;
     $('#rep-date-single-wrap').hidden = p !== 'harian';
     $('#rep-month-wrap').hidden = p !== 'bulanan';
+    if ($('#rep-year-wrap')) $('#rep-year-wrap').hidden = p !== 'tahunan';
     $('#rep-date-from-wrap').hidden = p !== 'custom';
     $('#rep-date-to-wrap').hidden = p !== 'custom';
+    if ($('#rep-kelompok-wrap')) $('#rep-kelompok-wrap').hidden = mod !== 'rekap_kehadiran';
+    if ($('#rep-petugas-wrap')) $('#rep-petugas-wrap').hidden = mod !== 'individu';
     renderReportPreview();
   }
 
   function renderReportPreview() {
     const ds = getCurrentReportDataset();
-    const total = ds.piket.length + ds.tamu.length + ds.jadwal.length;
-    $('#report-preview-count').textContent = `${ds.range.label} (${total} total baris)`;
+    let countLabel = '';
+    if (ds.moduleType === 'rekap_kehadiran') {
+      countLabel = `${ds.range.label} (${(ds.attendanceSummary || []).length} petugas)`;
+    } else if (ds.moduleType === 'individu') {
+      const p = (ds.attendanceSummary || [])[0];
+      countLabel = p ? `${p.nama} • ${ds.range.label} (${p.hadir}/${p.terlaksana} hadir — ${p.pct}%)` : ds.range.label;
+    } else {
+      const total = ds.piket.length + ds.tamu.length + ds.jadwal.length + (ds.absen || []).length;
+      countLabel = `${ds.range.label} (${total} total baris)`;
+    }
+    $('#report-preview-count').textContent = countLabel;
     $('#report-preview-body').innerHTML = REP.renderPreviewHTML(ds);
   }
 
@@ -2155,8 +2237,10 @@
 
     // === LAPORAN ===
     $('#rep-period').addEventListener('change', syncReportPeriodInputs);
-    ['rep-module', 'rep-date-single', 'rep-month', 'rep-date-from', 'rep-date-to'].forEach((id) => {
-      document.getElementById(id).addEventListener('change', renderReportPreview);
+    $('#rep-module').addEventListener('change', syncReportPeriodInputs);
+    ['rep-kelompok', 'rep-petugas', 'rep-date-single', 'rep-month', 'rep-year', 'rep-date-from', 'rep-date-to'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener('change', renderReportPreview);
     });
     $('#btn-report-print').addEventListener('click', () => {
       const ds = getCurrentReportDataset();
@@ -2368,7 +2452,11 @@
       const btn = e.target.closest('button');
       if (!btn) return;
 
-      if (btn.dataset.markAbsen) {
+      if (btn.dataset.openIndividu) {
+        $('#rep-module').value = 'individu';
+        if ($('#rep-petugas')) $('#rep-petugas').value = btn.dataset.openIndividu;
+        syncReportPeriodInputs();
+      } else if (btn.dataset.markAbsen) {
         const st = btn.dataset.markAbsen;
         const nama = btn.dataset.markNama;
         const defaultPrompt = st === 'Hadir'

@@ -1258,6 +1258,40 @@ textarea { resize: vertical; }
 .pj-notif-icon { font-size: 22px; line-height: 1.2; }
 .pj-notif-body { font-size: 13px; margin-top: 2px; color: #78350f; }
 
+.pct-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 118px;
+}
+.pct-bar-track {
+  flex: 1;
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.pct-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.25s ease;
+}
+.pct-high { background: linear-gradient(90deg, #10b981, #059669); }
+.pct-mid { background: linear-gradient(90deg, #fbbf24, #d97706); }
+.pct-low { background: linear-gradient(90deg, #f87171, #dc2626); }
+
+.indiv-bio-card {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f0f9f9 0%, #f8fafc 100%);
+  border: 1px solid #c5e3e4;
+}
+.indiv-bio-card small { display: block; font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.indiv-bio-card strong { display: block; font-size: 14px; color: var(--primary-dark); margin-top: 2px; }
+
 /* ============================================================================
  * MOBILE & RESPONSIVE
  * ============================================================================ */
