@@ -631,6 +631,19 @@
     const onlyMine = $('#jadwal-only-mine').checked;
     const canManage = state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab';
 
+    // 0. Render 12-Month Quick Switcher Pills untuk tahun yang sedang dipilih
+    const pillsWrap = $('#jadwal-month-pills');
+    if (pillsWrap) {
+      const selYear = Number(String(monthVal).slice(0, 4)) || 2027;
+      const shortMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      pillsWrap.innerHTML = shortMonths.map((label, idx) => {
+        const mStr = `${selYear}-${String(idx + 1).padStart(2, '0')}`;
+        const startKel = CFG.getKelompokForDate(`${mStr}-01`);
+        const isActive = mStr === monthVal;
+        return `<button type="button" class="month-pill-btn ${isActive ? 'active' : ''}" data-pick-month="${mStr}">${label} ${selYear}<small>Tgl 1: Kel ${startKel}</small></button>`;
+      }).join('');
+    }
+
     // 1. Render Matriks Resmi (1..31 hijau seperti dokumen Kecamatan Cikancung)
     const matrixWrap = $('#jadwal-matrix-wrap');
     const listWrap = $('#jadwal-list-wrap');
@@ -659,7 +672,10 @@
     if ($('#matrix-kaunit-jabatan')) $('#matrix-kaunit-jabatan').innerHTML = `<strong>${REP.escHtml(s.jabatan_kaunit || 'KAUNIT POL PP CIKANCUNG')}</strong>`;
     if ($('#matrix-kaunit-nama')) $('#matrix-kaunit-nama').textContent = s.nama_kaunit || 'TATANG SUARSA, S.PD';
     if ($('#matrix-kaunit-nip')) $('#matrix-kaunit-nip').textContent = s.nip_kaunit || 'NIP. 19711127 199403 1 004';
-    if ($('#matrix-sign-date')) $('#matrix-sign-date').textContent = `Cikancung, ${REP.formatDateIndo(CFG.todayStr())}`;
+    const [my, mm] = String(monthVal).split('-').map(Number);
+    const prevEnd = new Date(my, mm - 1, 0);
+    const prevEndStr = `${prevEnd.getFullYear()}-${String(prevEnd.getMonth() + 1).padStart(2, '0')}-${String(prevEnd.getDate()).padStart(2, '0')}`;
+    if ($('#matrix-sign-date')) $('#matrix-sign-date').textContent = `Cikancung, ${REP.formatDateIndo(prevEndStr)}`;
 
     // 2. Render Daftar Harian
     const filtered = state.jadwal.filter((j) => {
@@ -1142,6 +1158,11 @@
       const m = $('#jadwal-filter-month').value || CFG.todayStr().slice(0, 7);
       REP.printOfficialScheduleMatrix(m, state.jadwal, state.settings);
     });
+    $('#btn-print-jadwal-year').addEventListener('click', () => {
+      const m = $('#jadwal-filter-month').value || CFG.todayStr().slice(0, 7);
+      const yr = Number(String(m).slice(0, 4)) || 2027;
+      REP.printFullYearScheduleMatrix(yr, state.jadwal, state.settings);
+    });
     $$('[data-jadwal-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.jadwalMode = btn.dataset.jadwalMode;
@@ -1427,7 +1448,10 @@
       const btn = e.target.closest('button');
       if (!btn) return;
 
-      if (btn.dataset.editPiket) {
+      if (btn.dataset.pickMonth) {
+        $('#jadwal-filter-month').value = btn.dataset.pickMonth;
+        renderJadwalTable();
+      } else if (btn.dataset.editPiket) {
         const item = state.piket.find((x) => x.id === btn.dataset.editPiket);
         if (item) openPiketForm(item);
       } else if (btn.dataset.verifyPiket) {

@@ -640,6 +640,51 @@ textarea { resize: vertical; }
   color: #fff;
 }
 
+.month-pills-bar {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(64px, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+}
+.month-pill-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--primary-dark);
+  border-radius: 9px;
+  padding: 7px 6px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.15s;
+}
+.month-pill-btn small {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.month-pill-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+}
+.month-pill-btn.active {
+  background: #538135;
+  border-color: #3f6626;
+  color: #fff;
+}
+.month-pill-btn.active small {
+  color: #e9f7df;
+}
+@media (max-width: 900px) {
+  .month-pills-bar { grid-template-columns: repeat(6, 1fr); }
+}
+@media (max-width: 520px) {
+  .month-pills-bar { grid-template-columns: repeat(4, 1fr); }
+}
+
 .matrix-doc-header {
   text-align: center;
   padding: 16px 16px 12px;
@@ -815,6 +860,8 @@ textarea { resize: vertical; }
     -webkit-print-color-adjust: exact; print-color-adjust: exact;
   }
   .print-matrix-table tr.group-end td { border-bottom: 1.8px solid #000; }
+  .print-page-sheet { page-break-after: always; break-after: page; }
+  .print-page-sheet:last-child { page-break-after: auto; break-after: auto; }
   .print-summary-grid {
     display: flex; gap: 12px; margin-bottom: 12px; font-size: 9pt;
   }

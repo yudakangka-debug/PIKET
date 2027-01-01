@@ -608,50 +608,77 @@ window.SIPIKET_REPORTS = (() => {
   }
 
   /**
-   * Cetak Matriks Jadwal Piket Resmi (Landscape A4 persis seperti dokumen foto Kecamatan Cikancung)
+   * Membangun 1 halaman cetak Matriks Jadwal Piket Resmi untuk 1 bulan
    */
-  function printOfficialScheduleMatrix(monthStr, jadwalItems, settings) {
-    const printEl = document.getElementById('print-area');
+  function buildOfficialMatrixPageHTML(monthStr, jadwalItems, settings) {
     const monthLabel = formatMonthIndo(monthStr).toUpperCase();
-    const todayFormatted = formatDateIndo(window.SIPIKET_CONFIG.todayStr());
+    const [y, m] = String(monthStr).split('-').map(Number);
+    // Tanggal penandatanganan: akhir bulan sebelumnya (persis seperti "Cikancung, 31 Desember 2026" untuk Januari 2027)
+    const prevLastDate = new Date(y, m - 1, 0);
+    const signDateStr = `${prevLastDate.getFullYear()}-${String(prevLastDate.getMonth() + 1).padStart(2, '0')}-${String(prevLastDate.getDate()).padStart(2, '0')}`;
+    const signDateFormatted = formatDateIndo(signDateStr);
     const tableInner = buildScheduleMatrixHTML(monthStr, jadwalItems, { isPrint: true });
 
-    printEl.innerHTML = `
-      <div style="text-align:center; margin-bottom:8px;">
-        <div style="font-size:12pt; font-weight:800; letter-spacing:0.03em;">JADWAL PIKET KARYAWAN KANTOR ${escHtml(settings.nama_instansi || 'KECAMATAN CIKANCUNG')}</div>
-        <div style="font-size:10.5pt; font-weight:700;">BULAN ${escHtml(monthLabel)}</div>
-      </div>
-
-      <table class="print-matrix-table">
-        ${tableInner}
-      </table>
-
-      <div class="ttd-grid" style="grid-template-columns: 1.35fr 1fr 1fr; margin-top:12px; text-align:left; font-size:8.5pt;">
-        <div>
-          <strong>CATATAN:</strong>
-          <ol style="margin:4px 0 0; padding-left:16px;">
-            <li>Jadwal piket mengikuti pembagian 6 kelompok dan tanggal yang diberi warna hijau.</li>
-            <li>Baris pertama tiap kelompok (Kasi/Kasubag) merupakan Penanggung Jawab piket harian.</li>
-            <li>Kolom KET disediakan untuk keterangan tambahan.</li>
-          </ol>
+    return `
+      <div class="print-page-sheet">
+        <div style="text-align:center; margin-bottom:8px;">
+          <div style="font-size:12pt; font-weight:800; letter-spacing:0.03em;">JADWAL PIKET KARYAWAN KANTOR ${escHtml(settings.nama_instansi || 'KECAMATAN CIKANCUNG')}</div>
+          <div style="font-size:10.5pt; font-weight:700;">BULAN ${escHtml(monthLabel)}</div>
         </div>
-        <div style="text-align:center;">
-          <div>Mengetahui:</div>
-          <div><strong>${escHtml(settings.jabatan_pimpinan || 'CAMAT CIKANCUNG')}</strong></div>
-          <div class="ttd-space"></div>
-          <div class="ttd-name">${escHtml(settings.nama_pimpinan || 'AL AZHAR')}</div>
-          <div>${escHtml(settings.nip_pimpinan || 'NIP. 19710526 200701 1 006')}</div>
-        </div>
-        <div style="text-align:center;">
-          <div>Cikancung, ${escHtml(todayFormatted)}</div>
-          <div><strong>${escHtml(settings.jabatan_kaunit || 'KAUNIT POL PP CIKANCUNG')}</strong></div>
-          <div class="ttd-space"></div>
-          <div class="ttd-name">${escHtml(settings.nama_kaunit || 'TATANG SUARSA, S.PD')}</div>
-          <div>${escHtml(settings.nip_kaunit || 'NIP. 19711127 199403 1 004')}</div>
+
+        <table class="print-matrix-table">
+          ${tableInner}
+        </table>
+
+        <div class="ttd-grid" style="grid-template-columns: 1.35fr 1fr 1fr; margin-top:12px; text-align:left; font-size:8.5pt;">
+          <div>
+            <strong>CATATAN:</strong>
+            <ol style="margin:4px 0 0; padding-left:16px;">
+              <li>Jadwal piket mengikuti pembagian 6 kelompok dan tanggal yang diberi warna hijau (siklus rotasi 6 hari berlanjut).</li>
+              <li>Baris pertama tiap kelompok (Kasi/Kasubag) merupakan Penanggung Jawab piket harian.</li>
+              <li>Kolom KET disediakan untuk keterangan tambahan.</li>
+            </ol>
+          </div>
+          <div style="text-align:center;">
+            <div>Mengetahui:</div>
+            <div><strong>${escHtml(settings.jabatan_pimpinan || 'CAMAT CIKANCUNG')}</strong></div>
+            <div class="ttd-space"></div>
+            <div class="ttd-name">${escHtml(settings.nama_pimpinan || 'AL AZHAR')}</div>
+            <div>${escHtml(settings.nip_pimpinan || 'NIP. 19710526 200701 1 006')}</div>
+          </div>
+          <div style="text-align:center;">
+            <div>Cikancung, ${escHtml(signDateFormatted)}</div>
+            <div><strong>${escHtml(settings.jabatan_kaunit || 'KAUNIT POL PP CIKANCUNG')}</strong></div>
+            <div class="ttd-space"></div>
+            <div class="ttd-name">${escHtml(settings.nama_kaunit || 'TATANG SUARSA, S.PD')}</div>
+            <div>${escHtml(settings.nip_kaunit || 'NIP. 19711127 199403 1 004')}</div>
+          </div>
         </div>
       </div>
     `;
+  }
 
+  /**
+   * Cetak Matriks Jadwal Piket Resmi (1 Bulan)
+   */
+  function printOfficialScheduleMatrix(monthStr, jadwalItems, settings) {
+    const printEl = document.getElementById('print-area');
+    printEl.innerHTML = buildOfficialMatrixPageHTML(monthStr, jadwalItems, settings);
+    window.print();
+  }
+
+  /**
+   * Cetak Matriks Jadwal Piket 1 Tahun Penuh (12 Halaman Landscape: Januari - Desember)
+   */
+  function printFullYearScheduleMatrix(year, jadwalItems, settings) {
+    const printEl = document.getElementById('print-area');
+    const yr = Number(year) || 2027;
+    const pages = [];
+    for (let m = 1; m <= 12; m++) {
+      const monthStr = `${yr}-${String(m).padStart(2, '0')}`;
+      pages.push(buildOfficialMatrixPageHTML(monthStr, jadwalItems, settings));
+    }
+    printEl.innerHTML = pages.join('');
     window.print();
   }
 
@@ -663,6 +690,7 @@ window.SIPIKET_REPORTS = (() => {
     renderPreviewHTML,
     buildScheduleMatrixHTML,
     printOfficialScheduleMatrix,
+    printFullYearScheduleMatrix,
     printOfficialReport,
     downloadDirectPDF,
     downloadCSV,
