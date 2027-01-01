@@ -32,7 +32,12 @@
     absenGps: null,
     absenMap: null,
     absenMapLayers: null,
-    piketPhotoDataUrl: ''
+    piketPhotoDataUrl: '',
+    alarmMuted: false,
+    alarmInterval: null,
+    alarmAudioCtx: null,
+    pjNotifDismissed: false,
+    pjToastShown: false
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -488,12 +493,16 @@
     bTamu.textContent = tamuActive.length;
     bTamu.hidden = tamuActive.length === 0;
 
-    const absenTodayCount = state.absen.filter((a) => String(a.tanggal || '').slice(0, 10) === today).length;
+    const absenTodayCount = state.absen.filter((a) => String(a.tanggal || '').slice(0, 10) === today && (a.status === 'Hadir' || a.status === 'Selesai Piket')).length;
     const bAbsen = $('#badge-absen-today');
     if (bAbsen) {
       bAbsen.textContent = absenTodayCount;
       bAbsen.hidden = absenTodayCount === 0;
     }
+
+    // Render Panel Status Kehadiran Kelompok Hari Ini (Hadir vs Belum Absen + Konfirmasi Rekan)
+    renderDashboardAttendance();
+    evaluateAttendanceAlarmAndPJNotif();
 
     // Kejadian Terbaru
     const recentPiket = [...state.piket].sort((a, b) => String(b.tanggal + b.waktu).localeCompare(String(a.tanggal + a.waktu))).slice(0, 5);
@@ -1109,47 +1118,271 @@
     return 'badge-slate';
   }
 
-  function renderAbsenTable() {
+  /* ==========================================================================
+   * DASHBOARD ATTENDANCE MONITOR, PEER CONFIRMATION, PJ NOTIF & DANGER ALARM
+   * ========================================================================== */
+  function getTodayRosterAndAttendance() {
     const today = CFG.todayStr();
     const kelNo = CFG.getKelompokForDate(today);
     const grp = CFG.OFFICIAL_GROUPS.find((g) => g.kelompok === kelNo);
-    const canManage = state.user && (state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab');
-
-    // 1. Render Daftar Hadir Kelompok Piket Hari Ini (Hadir vs Tidak Hadir / Belum Hadir)
     const todayRows = state.jadwal.filter((j) => String(j.tanggal || '').slice(0, 10) === today);
-    const rosterToday = todayRows.length
-      ? todayRows.map((j) => ({ nama: j.petugas_nama, jabatan: j.jabatan_unit || 'STAFF', kelompok: j.regu_kelompok || `Kelompok ${kelNo}`, user_id: j.petugas_id || '' }))
-      : (grp ? grp.members.map((m) => ({ nama: m.nama, jabatan: m.jabatan, kelompok: grp.label, user_id: '' })) : []);
+    const roster = todayRows.length
+      ? todayRows.map((j) => ({
+          nama: j.petugas_nama,
+          jabatan: j.jabatan_unit || 'STAFF',
+          kelompok: j.regu_kelompok || (grp ? grp.label : `Kelompok ${kelNo}`),
+          pj: j.penanggung_jawab || (grp ? grp.pj : '-'),
+          user_id: j.petugas_id || ''
+        }))
+      : (grp ? grp.members.map((m) => ({
+          nama: m.nama,
+          jabatan: m.jabatan,
+          kelompok: grp.label,
+          pj: grp.pj,
+          user_id: ''
+        })) : []);
 
-    const absenTodayList = (state.absen || []).filter((a) => String(a.tanggal || '').slice(0, 10) === today);
-    let hadirCount = 0;
+    const absenToday = (state.absen || []).filter((a) => String(a.tanggal || '').slice(0, 10) === today);
+    const enriched = roster.map((m) => {
+      const rec = absenToday.find((a) => String(a.nama_petugas || '').trim().toUpperCase() === m.nama.trim().toUpperCase());
+      const status = rec ? rec.status : 'Belum Absen';
+      return { ...m, rec, status };
+    });
+
+    const hadirList = enriched.filter((x) => x.status === 'Hadir' || x.status === 'Selesai Piket');
+    const tidakList = enriched.filter((x) => x.status === 'Tidak Hadir' || x.status === 'Izin' || x.status === 'Sakit' || x.status === 'Dinas Luar');
+    const belumList = enriched.filter((x) => x.status === 'Belum Absen');
+
+    // Apakah user yang login berhak mengonfirmasi kehadiran anggota kelompok hari ini?
+    // Berhak jika: Admin, Penanggung Jawab, ATAU anggota kelompok hari ini yang SUDAH absen Hadir!
+    const myName = String(state.user ? state.user.nama_lengkap : '').trim().toUpperCase();
+    const myId = String(state.user ? state.user.id : '');
+    const isAdminOrPJ = Boolean(state.user && (state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab'));
+    const iAmCheckedInMember = hadirList.some((x) =>
+      (x.rec && String(x.rec.user_id) === myId) || x.nama.trim().toUpperCase() === myName
+    );
+    const canConfirmGroup = isAdminOrPJ || iAmCheckedInMember;
+
+    return {
+      today,
+      kelNo,
+      groupLabel: grp ? grp.label : `Kelompok ${kelNo}`,
+      groupPJ: grp ? grp.pj : (roster[0] ? roster[0].pj : '-'),
+      enriched,
+      hadirList,
+      tidakList,
+      belumList,
+      isAdminOrPJ,
+      iAmCheckedInMember,
+      canConfirmGroup
+    };
+  }
+
+  function renderDashboardAttendance() {
+    if (!state.user) return;
+    const info = getTodayRosterAndAttendance();
+    const jamBatas = state.settings.jam_batas_absen || '08:00';
+
+    if ($('#dash-att-title')) {
+      $('#dash-att-title').textContent = `Status Kehadiran ${info.groupLabel} Hari Ini (PJ: ${info.groupPJ})`;
+    }
+    if ($('#dash-att-subtitle')) {
+      $('#dash-att-subtitle').textContent = `Jam batas absen: ${jamBatas} WIB • Jika tidak terkonfirmasi s.d. pukul 00:00 WIB otomatis dinyatakan Tidak Hadir`;
+    }
+    if ($('#dash-att-hadir-pill')) $('#dash-att-hadir-pill').textContent = `${info.hadirList.length} Sudah Absen (Hadir)`;
+    if ($('#dash-att-belum-pill')) $('#dash-att-belum-pill').textContent = `${info.belumList.length} Belum Absen`;
+    if ($('#dash-att-tidak-pill')) {
+      $('#dash-att-tidak-pill').textContent = `${info.tidakList.length} Tidak Hadir / Izin`;
+      $('#dash-att-tidak-pill').hidden = info.tidakList.length === 0;
+    }
+
+    const peerNote = $('#dash-peer-confirm-note');
+    if (peerNote) {
+      if (info.iAmCheckedInMember && !info.isAdminOrPJ) {
+        peerNote.hidden = false;
+        peerNote.innerHTML = `<strong>Hak Konfirmasi Kelompok Aktif ✓</strong> — Karena Anda sudah absen Hadir hari ini, Anda berhak mengonfirmasi rekan satu kelompok (${REP.escHtml(info.groupLabel)}) siapa saja yang <strong>Hadir</strong> atau <strong>Tidak Hadir</strong>.`;
+      } else if (!info.canConfirmGroup && info.hadirList.length === 0) {
+        peerNote.hidden = false;
+        peerNote.innerHTML = `Belum ada anggota kelompok yang absen. Setelah salah satu anggota kelompok absen Hadir di menu <strong>Daftar Hadir</strong>, ia dapat mengonfirmasi kehadiran rekan satu kelompoknya di sini.`;
+      } else {
+        peerNote.hidden = true;
+      }
+    }
+
+    const tbody = $('#tbody-dash-attendance');
+    if (!tbody) return;
+    tbody.innerHTML = info.enriched.length
+      ? info.enriched.map((m, idx) => {
+          const isHadir = m.status === 'Hadir' || m.status === 'Selesai Piket';
+          const badgeCls = isHadir ? 'badge-emerald' : (m.status === 'Tidak Hadir' ? 'badge-danger' : (m.status === 'Belum Absen' ? 'badge-amber' : 'badge-blue'));
+          return `
+            <tr>
+              <td><strong>${idx + 1}</strong></td>
+              <td><div class="cell-main">${REP.escHtml(m.nama)}</div></td>
+              <td>${REP.escHtml(m.jabatan)}</td>
+              <td><span class="badge ${badgeCls}">${REP.escHtml(m.status)}</span></td>
+              <td>
+                ${m.rec
+                  ? `<div class="cell-main">${REP.escHtml(m.rec.waktu_masuk || '-')}${m.rec.waktu_pulang ? ` – ${REP.escHtml(m.rec.waktu_pulang)}` : ''}</div>
+                     <div class="cell-sub">${m.rec.lat && m.rec.lng ? `${REP.escHtml(m.rec.jarak_meter)} m dari kantor` : REP.escHtml(m.rec.catatan || '-')}</div>`
+                  : '<span class="muted">Menunggu absen / konfirmasi s.d. 00:00 WIB</span>'}
+              </td>
+              <td class="text-right">
+                ${info.canConfirmGroup
+                  ? `<div class="action-btns">
+                      ${!isHadir ? `<button type="button" class="btn btn-primary btn-xs" data-mark-absen="Hadir" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">✓ Konfirmasi Hadir</button>` : ''}
+                      ${m.status !== 'Tidak Hadir' ? `<button type="button" class="btn btn-danger btn-xs" data-mark-absen="Tidak Hadir" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">✕ Tidak Hadir</button>` : ''}
+                    </div>`
+                  : '<span class="muted">-</span>'}
+              </td>
+            </tr>
+          `;
+        }).join('')
+      : '<tr><td colspan="6" class="empty-state">Tidak ada jadwal kelompok hari ini.</td></tr>';
+  }
+
+  function playAlarmBeepOnce() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!state.alarmAudioCtx) state.alarmAudioCtx = new AudioCtx();
+      const ctx = state.alarmAudioCtx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+      const now = ctx.currentTime;
+      // Sirine bahaya 2-nada (880Hz -> 660Hz -> 880Hz)
+      [[880, 0, 0.18], [660, 0.22, 0.18], [880, 0.44, 0.24]].forEach(([freq, offset, dur]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now + offset);
+        gain.gain.setValueAtTime(0.001, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + offset + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + dur + 0.02);
+      });
+    } catch { /* browser autoplay blocked until interaction */ }
+  }
+
+  function startDangerAlarmLoop() {
+    if (state.alarmMuted || state.alarmInterval) return;
+    playAlarmBeepOnce();
+    state.alarmInterval = setInterval(() => {
+      if (!state.alarmMuted) playAlarmBeepOnce();
+    }, 3500);
+  }
+
+  function stopDangerAlarmLoop() {
+    if (state.alarmInterval) {
+      clearInterval(state.alarmInterval);
+      state.alarmInterval = null;
+    }
+  }
+
+  function evaluateAttendanceAlarmAndPJNotif() {
+    if (!state.user) {
+      stopDangerAlarmLoop();
+      return;
+    }
+    const info = getTodayRosterAndAttendance();
+    const alarmEnabled = String(state.settings.alarm_aktif || 'true') === 'true';
+    const jamBatas = String(state.settings.jam_batas_absen || '08:00');
+    const nowHHMM = currentTimeHHMM();
+    const pastDeadline = nowHHMM >= jamBatas;
+    const zeroCheckedIn = info.hadirList.length === 0 && info.enriched.length > 0;
+
+    // 1. ALARM BAHAYA jika lewat jam batas absen & BELUM ADA 1 pun petugas yang hadir!
+    const alarmBanner = $('#global-danger-alarm');
+    const triggerDanger = alarmEnabled && pastDeadline && zeroCheckedIn;
+    if (alarmBanner) {
+      alarmBanner.hidden = !triggerDanger;
+      if (triggerDanger) {
+        $('#danger-alarm-title').textContent = `ALARM BAHAYA: BELUM ADA PETUGAS ${info.groupLabel.toUpperCase()} YANG MENGABSEN!`;
+        $('#danger-alarm-desc').textContent = `Waktu sekarang ${nowHHMM} WIB (melewati batas ${jamBatas} WIB) dan belum ada satu pun petugas yang tercatat Hadir. Penanggung Jawab: ${info.groupPJ}.`;
+        $('#btn-alarm-toggle-sound').textContent = state.alarmMuted ? 'Nyalakan Suara Alarm' : 'Matikan Suara';
+        startDangerAlarmLoop();
+      } else {
+        stopDangerAlarmLoop();
+      }
+    }
+
+    // 2. NOTIFIKASI KHUSUS UNTUK PENANGGUNG JAWAB (dan Admin)
+    const pjCard = $('#pj-notif-banner');
+    const isPJorAdmin = state.user.role === 'Penanggung Jawab' || state.user.role === 'Admin';
+    const yesterday = CFG.daysAgoStr(1);
+    const yestAbsent = (state.absen || []).filter((a) => String(a.tanggal || '').slice(0, 10) === yesterday && a.status === 'Tidak Hadir');
+
+    if (pjCard && isPJorAdmin && !state.pjNotifDismissed) {
+      const alerts = [];
+      if (zeroCheckedIn && pastDeadline) {
+        alerts.push(`<strong>DARURAT:</strong> Belum ada satu pun petugas ${REP.escHtml(info.groupLabel)} yang absen melewati pukul ${REP.escHtml(jamBatas)} WIB.`);
+      } else if (info.belumList.length > 0) {
+        const names = info.belumList.map((x) => x.nama).join(', ');
+        alerts.push(`<strong>${info.belumList.length} anggota ${REP.escHtml(info.groupLabel)} belum terkonfirmasi hari ini</strong> (batas 00:00 WIB): ${REP.escHtml(names)}.`);
+      }
+      if (info.tidakList.length > 0) {
+        alerts.push(`<strong>Hari ini Tidak Hadir/Izin (${info.tidakList.length}):</strong> ${REP.escHtml(info.tidakList.map((x) => `${x.nama} (${x.status})`).join(', '))}.`);
+      }
+      if (yestAbsent.length > 0) {
+        alerts.push(`<strong>Cutoff 00:00 Kemarin (${yesterday}):</strong> ${yestAbsent.length} petugas tercatat Tidak Hadir (${REP.escHtml(yestAbsent.map((x) => x.nama_petugas).join(', '))}).`);
+      }
+
+      if (alerts.length > 0) {
+        pjCard.hidden = false;
+        $('#pj-notif-title').textContent = `Notifikasi Penanggung Jawab — ${info.groupLabel} (${REP.formatDateIndo(info.today)})`;
+        $('#pj-notif-body').innerHTML = alerts.join('<br/>');
+        if (!state.pjToastShown) {
+          state.pjToastShown = true;
+          toast(`Notifikasi PJ: ${info.belumList.length} anggota ${info.groupLabel} belum terkonfirmasi hari ini.`, zeroCheckedIn && pastDeadline ? 'error' : 'info');
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('SIPIKET — Notifikasi Penanggung Jawab', {
+              body: zeroCheckedIn && pastDeadline
+                ? `ALARM BAHAYA: Belum ada petugas ${info.groupLabel} yang absen lewat pukul ${jamBatas} WIB!`
+                : `${info.belumList.length} anggota ${info.groupLabel} belum terkonfirmasi hadir hari ini.`
+            });
+          }
+        }
+      } else {
+        pjCard.hidden = true;
+      }
+    } else if (pjCard) {
+      pjCard.hidden = true;
+    }
+  }
+
+  function renderAbsenTable() {
+    const info = getTodayRosterAndAttendance();
+    const today = info.today;
+    const canConfirm = info.canConfirmGroup;
 
     const todayTitle = $('#absen-today-group-title');
-    if (todayTitle) todayTitle.textContent = `Daftar Hadir ${grp ? grp.label : `Kelompok ${kelNo}`} — ${REP.formatDateIndo(today)}`;
+    if (todayTitle) todayTitle.textContent = `Daftar Hadir ${info.groupLabel} — ${REP.formatDateIndo(today)}`;
 
     const tbodyToday = $('#tbody-absen-today');
     if (tbodyToday) {
-      tbodyToday.innerHTML = rosterToday.length
-        ? rosterToday.map((m, idx) => {
-            const rec = absenTodayList.find((a) => String(a.nama_petugas || '').trim().toUpperCase() === m.nama.trim().toUpperCase());
-            const statusText = rec ? rec.status : 'Belum Hadir';
-            if (statusText === 'Hadir' || statusText === 'Selesai Piket') hadirCount++;
+      tbodyToday.innerHTML = info.enriched.length
+        ? info.enriched.map((m, idx) => {
+            const isHadir = m.status === 'Hadir' || m.status === 'Selesai Piket';
             return `
               <tr>
                 <td><strong>${idx + 1}</strong></td>
                 <td><div class="cell-main">${REP.escHtml(m.nama)}</div></td>
                 <td>${REP.escHtml(m.jabatan)}</td>
-                <td><span class="badge ${absenStatusBadgeClass(statusText)}">${REP.escHtml(statusText)}</span></td>
+                <td><span class="badge ${absenStatusBadgeClass(m.status)}">${REP.escHtml(m.status)}</span></td>
                 <td>
-                  ${rec
-                    ? `<div class="cell-main">${REP.escHtml(rec.waktu_masuk || '-')}${rec.waktu_pulang ? ` – ${REP.escHtml(rec.waktu_pulang)}` : ''}</div>
-                       <div class="cell-sub">${rec.lat && rec.lng ? `${REP.escHtml(rec.jarak_meter)} m dari kantor` : (rec.catatan || '-')}</div>`
-                    : '<span class="muted">-</span>'}
+                  ${m.rec
+                    ? `<div class="cell-main">${REP.escHtml(m.rec.waktu_masuk || '-')}${m.rec.waktu_pulang ? ` – ${REP.escHtml(m.rec.waktu_pulang)}` : ''}</div>
+                       <div class="cell-sub">${m.rec.lat && m.rec.lng ? `${REP.escHtml(m.rec.jarak_meter)} m dari kantor` : (m.rec.catatan || '-')}</div>`
+                    : '<span class="muted">Menunggu konfirmasi s.d. 00:00 WIB</span>'}
                 </td>
                 <td class="text-right">
-                  ${canManage
+                  ${canConfirm
                     ? `<div class="action-btns">
-                        <button type="button" class="btn btn-danger btn-xs" data-mark-absen="Tidak Hadir" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">Tidak Hadir</button>
+                        ${!isHadir ? `<button type="button" class="btn btn-primary btn-xs" data-mark-absen="Hadir" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">✓ Hadir</button>` : ''}
+                        <button type="button" class="btn btn-danger btn-xs" data-mark-absen="Tidak Hadir" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">✕ Tidak Hadir</button>
                         <button type="button" class="btn btn-outline btn-xs" data-mark-absen="Izin" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">Izin</button>
                       </div>`
                     : '<span class="muted">-</span>'}
@@ -1160,7 +1393,7 @@
         : '<tr><td colspan="6" class="empty-state">Tidak ada jadwal kelompok hari ini.</td></tr>';
     }
     const todaySum = $('#absen-today-summary');
-    if (todaySum) todaySum.textContent = `${hadirCount} / ${rosterToday.length} Hadir`;
+    if (todaySum) todaySum.textContent = `${info.hadirList.length} / ${info.enriched.length} Hadir`;
 
     // 2. Render Riwayat Rekap Daftar Hadir (Tanpa Kolom Foto)
     const fDate = $('#absen-filter-date') ? $('#absen-filter-date').value : '';
@@ -1382,6 +1615,8 @@
     $('#set-kantor-lat').value = s.kantor_lat || '-6.9922';
     $('#set-kantor-lng').value = s.kantor_lng || '107.8275';
     $('#set-kantor-radius').value = s.kantor_radius_m || '100';
+    $('#set-jam-batas-absen').value = s.jam_batas_absen || '08:00';
+    $('#set-alarm-aktif').value = String(s.alarm_aktif || 'true');
     $('#set-pemda').value = s.pemerintah_daerah || '';
     $('#set-instansi').value = s.nama_instansi || '';
     $('#set-alamat').value = s.alamat_instansi || '';
@@ -1544,10 +1779,29 @@
 
     // Logout & Sync
     $('#btn-logout').addEventListener('click', () => {
+      stopDangerAlarmLoop();
+      stopSelfieCamera();
       API.setSession(null);
       state.user = null;
+      state.pjNotifDismissed = false;
+      state.pjToastShown = false;
       toast('Anda telah keluar dari SIPIKET.', 'info');
       showAuthScreen();
+    });
+    $('#btn-alarm-go-absen').addEventListener('click', () => navigateTo('absen'));
+    $('#btn-alarm-toggle-sound').addEventListener('click', () => {
+      state.alarmMuted = !state.alarmMuted;
+      $('#btn-alarm-toggle-sound').textContent = state.alarmMuted ? 'Nyalakan Suara Alarm' : 'Matikan Suara';
+      if (state.alarmMuted) stopDangerAlarmLoop();
+      else startDangerAlarmLoop();
+    });
+    $('#btn-pj-notif-dismiss').addEventListener('click', () => {
+      state.pjNotifDismissed = true;
+      $('#pj-notif-banner').hidden = true;
+    });
+    $('#btn-test-alarm-sound').addEventListener('click', () => {
+      playAlarmBeepOnce();
+      toast('Suara Alarm Bahaya aktif!', 'error');
     });
     $('#btn-sync-now').addEventListener('click', async () => {
       toast('Menyinkronkan data...', 'info');
@@ -2062,6 +2316,8 @@
         kantor_lat: $('#set-kantor-lat').value.trim() || '-6.9922',
         kantor_lng: $('#set-kantor-lng').value.trim() || '107.8275',
         kantor_radius_m: $('#set-kantor-radius').value.trim() || '100',
+        jam_batas_absen: $('#set-jam-batas-absen').value || '08:00',
+        alarm_aktif: $('#set-alarm-aktif').value,
         pemerintah_daerah: $('#set-pemda').value.trim(),
         nama_instansi: $('#set-instansi').value.trim(),
         alamat_instansi: $('#set-alamat').value.trim(),
@@ -2115,9 +2371,12 @@
       if (btn.dataset.markAbsen) {
         const st = btn.dataset.markAbsen;
         const nama = btn.dataset.markNama;
-        const ket = prompt(`Catatan untuk ${nama} (${st}):`, st === 'Izin' ? 'Izin berhalangan hadir' : 'Tidak hadir piket');
+        const defaultPrompt = st === 'Hadir'
+          ? `Dikonfirmasi Hadir oleh ${state.user.nama_lengkap}`
+          : (st === 'Izin' ? 'Izin berhalangan hadir' : 'Tidak hadir piket');
+        const ket = prompt(`Konfirmasi ${nama} sebagai "${st}". Catatan:`, defaultPrompt);
         if (ket === null) return;
-        const res = await API.call('mark_absen_status', {
+        const res = await API.call('confirm_group_attendance', {
           tanggal: CFG.todayStr(),
           nama_petugas: nama,
           jabatan: btn.dataset.markJab || 'STAFF',
@@ -2126,7 +2385,7 @@
           catatan: ket.trim()
         });
         if (!res.ok) return toast(res.error, 'error');
-        toast(`${nama} ditandai ${st}.`, 'success');
+        toast(`${nama} berhasil dikonfirmasi: ${st}.`, 'success');
         await enterApp();
       } else if (btn.dataset.delAbsen) {
         if (!confirm('Hapus data kehadiran ini?')) return;
@@ -2290,6 +2549,9 @@
     bindEvents();
     updateClock();
     setInterval(updateClock, 1000);
+    setInterval(() => {
+      if (state.user) evaluateAttendanceAlarmAndPJNotif();
+    }, 15000);
     initBootstrap();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

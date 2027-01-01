@@ -144,6 +144,8 @@ window.SIPIKET_CONFIG = (() => {
     kantor_lat: '-6.9922',
     kantor_lng: '107.8275',
     kantor_radius_m: '100',
+    jam_batas_absen: '08:00',
+    alarm_aktif: 'true',
     face_threshold: '0.45',
     require_liveness: 'true',
     shift_list_json: JSON.stringify([

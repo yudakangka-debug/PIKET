@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=2.4.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.5.0" />
 </head>
 <body>
   <!-- Toast Notification Container -->
@@ -312,6 +312,33 @@
 
       <!-- Views Container -->
       <main class="content-area">
+        <!-- GLOBAL DANGER ALARM BANNER (MUNUCUL BILA BELUM ADA PETUGAS ABSEN MELEWATI JAM BATAS) -->
+        <div id="global-danger-alarm" class="danger-alarm-bar" role="alert" hidden>
+          <div class="danger-alarm-left">
+            <span class="alarm-siren-icon" aria-hidden="true">🚨</span>
+            <div>
+              <strong id="danger-alarm-title">ALARM BAHAYA: BELUM ADA PETUGAS PIKET YANG MENGABSEN!</strong>
+              <div id="danger-alarm-desc" class="danger-alarm-desc">Sudah melewati jam batas absen hari ini. Segera hubungi Penanggung Jawab / anggota kelompok piket!</div>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn btn-gold btn-sm" id="btn-alarm-go-absen">Buka Daftar Hadir</button>
+            <button type="button" class="btn btn-outline-light btn-sm" id="btn-alarm-toggle-sound">Matikan Suara</button>
+          </div>
+        </div>
+
+        <!-- NOTIFIKASI KHUSUS PENANGGUNG JAWAB (PJ) & ADMIN -->
+        <div id="pj-notif-banner" class="pj-notif-card" hidden>
+          <div class="pj-notif-left">
+            <span class="pj-notif-icon">🔔</span>
+            <div>
+              <strong id="pj-notif-title">Notifikasi Penanggung Jawab Piket</strong>
+              <div id="pj-notif-body" class="pj-notif-body"></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-pj-notif-dismiss">Tutup</button>
+        </div>
+
         <!-- =============================================================== -->
         <!-- VIEW 1: DASHBOARD                                               -->
         <!-- =============================================================== -->
@@ -395,6 +422,37 @@
               <div class="kpi-value" id="kpi-jadwal-today">0</div>
               <div class="kpi-sub" id="kpi-jadwal-date">Jadwal aktif</div>
             </article>
+          </div>
+
+          <!-- Monitoring Kehadiran Kelompok Piket Hari Ini (Sudah Absen vs Belum Absen + Konfirmasi Rekan) -->
+          <div class="card table-card" id="dash-attendance-card">
+            <div class="card-header">
+              <div>
+                <h3 id="dash-att-title">Status Kehadiran Kelompok Piket Hari Ini</h3>
+                <div class="muted" id="dash-att-subtitle">Batas absen: 08:00 WIB • Tidak terkonfirmasi s.d. pukul 00:00 WIB otomatis dinyatakan Tidak Hadir</div>
+              </div>
+              <div class="action-btns">
+                <span class="badge badge-emerald" id="dash-att-hadir-pill">0 Hadir</span>
+                <span class="badge badge-amber" id="dash-att-belum-pill">0 Belum Absen</span>
+                <span class="badge badge-danger" id="dash-att-tidak-pill" hidden>0 Tidak Hadir</span>
+              </div>
+            </div>
+            <div id="dash-peer-confirm-note" class="info-banner info-teal" style="margin:12px 18px 0; border-radius:10px;" hidden></div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>No</th>
+                    <th>Nama Petugas</th>
+                    <th>Jabatan</th>
+                    <th>Status Kehadiran</th>
+                    <th>Waktu / Keterangan</th>
+                    <th class="text-right">Konfirmasi Kehadiran</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-dash-attendance"></tbody>
+              </table>
+            </div>
           </div>
 
           <!-- Dashboard 2-Column Grid -->
@@ -922,9 +980,26 @@
                     <input type="number" id="set-kantor-radius" min="20" max="2000" value="100" />
                   </div>
                 </div>
-                <div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="set-jam-batas-absen">Jam Batas Absen (Pemicu Alarm Bahaya WIB)</label>
+                    <input type="time" id="set-jam-batas-absen" value="08:00" />
+                    <small class="form-hint">Jika melewati jam ini dan belum ada 1 pun petugas absen, Alarm Bahaya otomatis menyala.</small>
+                  </div>
+                  <div class="form-group">
+                    <label for="set-alarm-aktif">Status Alarm Bahaya Kehadiran</label>
+                    <select id="set-alarm-aktif">
+                      <option value="true">Aktif (Visual Merah Berkedip + Suara Sirine)</option>
+                      <option value="false">Nonaktif</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="btn-row">
                   <button type="button" class="btn btn-outline btn-sm" id="btn-set-office-gps-here">
                     Gunakan Titik GPS Saya Sekarang sebagai Lokasi Kantor
+                  </button>
+                  <button type="button" class="btn btn-danger btn-sm" id="btn-test-alarm-sound">
+                    Tes Suara Alarm Bahaya
                   </button>
                 </div>
 
@@ -1476,10 +1551,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.4.0"></script>
-  <script defer src="js/api.js?v=2.4.0"></script>
-  <script defer src="js/face-auth.js?v=2.4.0"></script>
-  <script defer src="js/reports.js?v=2.4.0"></script>
-  <script defer src="js/app.js?v=2.4.0"></script>
+  <script defer src="js/config.js?v=2.5.0"></script>
+  <script defer src="js/api.js?v=2.5.0"></script>
+  <script defer src="js/face-auth.js?v=2.5.0"></script>
+  <script defer src="js/reports.js?v=2.5.0"></script>
+  <script defer src="js/app.js?v=2.5.0"></script>
 </body>
 </html>

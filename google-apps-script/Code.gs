@@ -77,6 +77,8 @@ const DEFAULT_SETTINGS = {
   kantor_lat: '-6.9922',
   kantor_lng: '107.8275',
   kantor_radius_m: '100',
+  jam_batas_absen: '08:00',
+  alarm_aktif: 'true',
   face_threshold: '0.45',
   require_liveness: 'true',
   shift_list_json: JSON.stringify([
@@ -252,10 +254,11 @@ function doPost(e) {
       case 'delete_jadwal':
         return jsonResponse_(handleDeleteJadwal_(currentUser, payload));
 
-      // --- DAFTAR HADIR (HADIR / TIDAK HADIR + VERIFIKASI SELFIE & GEOFENCING 100M, TANPA UPLOAD FOTO) ---
+      // --- DAFTAR HADIR (HADIR / TIDAK HADIR + KONFIRMASI REKAN + CUTOFF 00:00) ---
       case 'create_absen':
         return jsonResponse_(handleCreateAbsen_(currentUser, payload));
       case 'mark_absen_status':
+      case 'confirm_group_attendance':
         return jsonResponse_(handleMarkAbsenStatus_(currentUser, payload));
       case 'checkout_absen':
         return jsonResponse_(handleCheckoutAbsen_(currentUser, payload));
@@ -467,6 +470,11 @@ function handleLoginFace_(payload) {
  * ============================================================================ */
 
 function handleGetAllData_(user) {
+  // Otomatis nyatakan "Tidak Hadir" bagi petugas terjadwal kemarin yang tidak terkonfirmasi s.d. 00:00 WIB
+  try {
+    autoFinalizePastUnconfirmed_();
+  } catch (ignore) {}
+
   const piket = readSheetAsObjects_(SHEETS.PIKET);
   const tamu = readSheetAsObjects_(SHEETS.TAMU);
   const jadwal = readSheetAsObjects_(SHEETS.JADWAL);
@@ -851,25 +859,54 @@ function handleCreateAbsen_(user, payload) {
 }
 
 function handleMarkAbsenStatus_(user, payload) {
-  if (!canManageSchedule_(user)) {
-    return { ok: false, error: 'Hanya Admin atau Penanggung Jawab yang dapat mencatat status Tidak Hadir / Izin.' };
-  }
   const tanggal = String(payload.tanggal || todayStr_());
   const namaPetugas = String(payload.nama_petugas || '').trim();
   const statusVal = String(payload.status || 'Tidak Hadir');
   if (!namaPetugas) return { ok: false, error: 'Nama petugas wajib diisi.' };
 
-  const existing = readSheetAsObjects_(SHEETS.ABSEN).find(function (a) {
+  const allAbsen = readSheetAsObjects_(SHEETS.ABSEN);
+  const allJadwal = readSheetAsObjects_(SHEETS.JADWAL);
+
+  // Cek hak konfirmasi: Admin, Penanggung Jawab, ATAU rekan satu kelompok hari ini yang SUDAH absen Hadir
+  let authorized = canManageSchedule_(user);
+  let peerLabel = user.role;
+
+  if (!authorized && tanggal === todayStr_()) {
+    const myTodayHad = allAbsen.find(function (a) {
+      return String(a.tanggal || '').slice(0, 10) === tanggal &&
+        (String(a.user_id) === String(user.id) || String(a.nama_petugas || '').trim().toUpperCase() === String(user.nama_lengkap || '').trim().toUpperCase()) &&
+        (a.status === 'Hadir' || a.status === 'Selesai Piket');
+    });
+    const targetScheduledToday = allJadwal.find(function (j) {
+      return String(j.tanggal || '').slice(0, 10) === tanggal &&
+        String(j.petugas_nama || '').trim().toUpperCase() === namaPetugas.toUpperCase();
+    });
+    if (myTodayHad && targetScheduledToday &&
+        String(myTodayHad.kelompok || '').trim().toUpperCase() === String(targetScheduledToday.regu_kelompok || '').trim().toUpperCase()) {
+      authorized = true;
+      peerLabel = 'Rekan ' + myTodayHad.kelompok;
+    }
+  }
+
+  if (!authorized) {
+    return { ok: false, error: 'Hanya Admin, Penanggung Jawab, atau rekan satu kelompok yang sudah absen Hadir hari ini yang dapat mengonfirmasi kehadiran.' };
+  }
+
+  const existing = allAbsen.find(function (a) {
     return String(a.tanggal || '').slice(0, 10) === tanggal &&
       String(a.nama_petugas || '').trim().toUpperCase() === namaPetugas.toUpperCase();
   });
 
   const now = nowIso_();
+  const defaultNote = 'Dikonfirmasi ' + statusVal + ' oleh ' + user.nama_lengkap + ' (' + peerLabel + ')';
+  const noteVal = String(payload.catatan || defaultNote).trim();
   let item;
+
   if (existing) {
     item = updateObjectById_(SHEETS.ABSEN, existing.id, {
       status: statusVal,
-      catatan: String(payload.catatan || existing.catatan || ''),
+      waktu_masuk: (statusVal === 'Hadir' && (!existing.waktu_masuk || existing.waktu_masuk === '-')) ? timeStr_() : existing.waktu_masuk,
+      catatan: noteVal,
       updated_at: now
     });
   } else {
@@ -888,15 +925,103 @@ function handleMarkAbsenStatus_(user, payload) {
       akurasi_gps: 0,
       foto_selfie: '',
       status: statusVal,
-      catatan: String(payload.catatan || 'Dicatat oleh ' + user.nama_lengkap).trim(),
+      catatan: noteVal,
       created_at: now,
       updated_at: now
     };
     appendObject_(SHEETS.ABSEN, item);
   }
 
-  logActivity_(user, 'MARK_ABSEN', 'Daftar_Hadir', namaPetugas + ' ditandai ' + statusVal + ' (' + tanggal + ')', 'SESSION');
+  // Sinkronkan status pada Jadwal_Piket jika baris jadwalnya ada
+  const schedRow = allJadwal.find(function (j) {
+    return String(j.tanggal || '').slice(0, 10) === tanggal &&
+      String(j.petugas_nama || '').trim().toUpperCase() === namaPetugas.toUpperCase();
+  });
+  if (schedRow) {
+    try {
+      updateObjectById_(SHEETS.JADWAL, schedRow.id, {
+        status_tugas: statusVal === 'Hadir' ? 'Hadir / Bertugas' : statusVal,
+        updated_at: now
+      });
+    } catch (ignore) {}
+  }
+
+  logActivity_(user, 'CONFIRM_ABSEN', 'Daftar_Hadir', namaPetugas + ' dikonfirmasi ' + statusVal + ' (' + tanggal + ')', 'SESSION');
   return { ok: true, item: item };
+}
+
+/**
+ * Otomatis mencatat "Tidak Hadir" untuk petugas terjadwal pada hari kemarin
+ * yang tidak terkonfirmasi sampai lewat pukul 00:00 WIB.
+ * Dapat juga dipasang sebagai Trigger Harian Apps Script pukul 00:01 WIB.
+ */
+function finalizeMidnightAbsence() {
+  ensureSheetsExist_();
+  return autoFinalizePastUnconfirmed_();
+}
+
+function autoFinalizePastUnconfirmed_() {
+  const props = PropertiesService.getScriptProperties();
+  const today = todayStr_();
+  const lastRunDate = props.getProperty('SIPIKET_LAST_CUTOFF_DATE');
+  if (lastRunDate === today) return 0;
+
+  // Hitung tanggal kemarin (WIB)
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const yesterday = Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
+
+  const jadwalYest = readSheetAsObjects_(SHEETS.JADWAL).filter(function (j) {
+    return String(j.tanggal || '').slice(0, 10) === yesterday;
+  });
+  if (jadwalYest.length === 0) {
+    props.setProperty('SIPIKET_LAST_CUTOFF_DATE', today);
+    return 0;
+  }
+
+  const absenYest = readSheetAsObjects_(SHEETS.ABSEN).filter(function (a) {
+    return String(a.tanggal || '').slice(0, 10) === yesterday;
+  });
+  const confirmedMap = {};
+  absenYest.forEach(function (a) {
+    confirmedMap[String(a.nama_petugas || '').trim().toUpperCase()] = true;
+  });
+
+  const now = nowIso_();
+  let marked = 0;
+  jadwalYest.forEach(function (j) {
+    const key = String(j.petugas_nama || '').trim().toUpperCase();
+    if (!key || confirmedMap[key]) return;
+    appendObject_(SHEETS.ABSEN, {
+      id: generateId_('ABS'),
+      tanggal: yesterday,
+      waktu_masuk: '-',
+      waktu_pulang: '',
+      kelompok: String(j.regu_kelompok || '-'),
+      user_id: String(j.petugas_id || ''),
+      nama_petugas: String(j.petugas_nama || ''),
+      jabatan: String(j.jabatan_unit || 'STAFF'),
+      lat: '',
+      lng: '',
+      jarak_meter: 0,
+      akurasi_gps: 0,
+      foto_selfie: '',
+      status: 'Tidak Hadir',
+      catatan: 'Otomatis Tidak Hadir (tidak terkonfirmasi s.d. pukul 00:00 WIB)',
+      created_at: now,
+      updated_at: now
+    });
+    try {
+      updateObjectById_(SHEETS.JADWAL, j.id, { status_tugas: 'Tidak Hadir', updated_at: now });
+    } catch (ignore) {}
+    marked++;
+  });
+
+  props.setProperty('SIPIKET_LAST_CUTOFF_DATE', today);
+  if (marked > 0) {
+    logActivity_(null, 'AUTO_CUTOFF_00', 'Daftar_Hadir', marked + ' petugas tanggal ' + yesterday + ' otomatis dinyatakan Tidak Hadir (lewat 00:00 WIB)', 'SYSTEM');
+  }
+  return marked;
 }
 
 function handleCheckoutAbsen_(user, payload) {

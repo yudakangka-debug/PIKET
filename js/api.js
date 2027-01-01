@@ -497,20 +497,39 @@ window.SIPIKET_API = (() => {
         return { ok: true, item };
       }
 
-      case 'mark_absen_status': {
-        if (!canVerify) return { ok: false, error: 'Hanya Admin atau Penanggung Jawab yang dapat mencatat status Tidak Hadir.' };
+      case 'mark_absen_status':
+      case 'confirm_group_attendance': {
         db.absen = db.absen || [];
         const tgl = payload.tanggal || CFG.todayStr();
+        const myName = String(currentUser.nama_lengkap || '').trim().toUpperCase();
+        const isPeerAuthorized = tgl === CFG.todayStr() && db.absen.some((a) =>
+          String(a.tanggal || '').slice(0, 10) === tgl &&
+          (a.user_id === currentUser.id || String(a.nama_petugas || '').trim().toUpperCase() === myName) &&
+          (a.status === 'Hadir' || a.status === 'Selesai Piket')
+        );
+        if (!canVerify && !isPeerAuthorized) {
+          return { ok: false, error: 'Hanya Admin, Penanggung Jawab, atau rekan satu kelompok yang sudah absen Hadir hari ini yang dapat mengonfirmasi kehadiran.' };
+        }
         const idx = db.absen.findIndex((a) => String(a.tanggal).slice(0, 10) === tgl && String(a.nama_petugas).toUpperCase() === String(payload.nama_petugas || '').toUpperCase());
+        const d = new Date();
+        const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const stVal = payload.status || 'Tidak Hadir';
+        const noteVal = payload.catatan || `Dikonfirmasi ${stVal} oleh ${currentUser.nama_lengkap}`;
         if (idx >= 0) {
-          db.absen[idx] = { ...db.absen[idx], status: payload.status || 'Tidak Hadir', catatan: payload.catatan || db.absen[idx].catatan, updated_at: now };
+          db.absen[idx] = {
+            ...db.absen[idx],
+            status: stVal,
+            waktu_masuk: (stVal === 'Hadir' && (!db.absen[idx].waktu_masuk || db.absen[idx].waktu_masuk === '-')) ? hhmm : db.absen[idx].waktu_masuk,
+            catatan: noteVal,
+            updated_at: now
+          };
           saveDemoDb(db);
           return { ok: true, item: db.absen[idx] };
         }
         const item = {
           id: genId('ABS'),
           tanggal: tgl,
-          waktu_masuk: '-',
+          waktu_masuk: stVal === 'Hadir' ? hhmm : '-',
           waktu_pulang: '',
           kelompok: payload.kelompok || '-',
           user_id: payload.user_id || '',
@@ -521,8 +540,8 @@ window.SIPIKET_API = (() => {
           jarak_meter: 0,
           akurasi_gps: 0,
           foto_selfie: '',
-          status: payload.status || 'Tidak Hadir',
-          catatan: payload.catatan || `Dicatat oleh ${currentUser.nama_lengkap}`,
+          status: stVal,
+          catatan: noteVal,
           created_at: now,
           updated_at: now
         };
