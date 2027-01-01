@@ -49,8 +49,8 @@
           <div class="auth-feature-item">
             <span class="feature-dot"></span>
             <div>
-              <strong>Database Real-Time Google Spreadsheet</strong>
-              <p>Seluruh catatan kejadian, tamu, jadwal, dan log audit tersimpan rapi langsung di Google Sheet instansi.</p>
+              <strong>Pencatatan Piket, Tamu &amp; Jadwal Terpadu</strong>
+              <p>Catat kronologi kejadian piket, verifikasi Penanggung Jawab, buku tamu check-out cepat, dan jadwal piket fleksibel.</p>
             </div>
           </div>
           <div class="auth-feature-item">
@@ -64,15 +64,12 @@
 
         <div class="auth-conn-card">
           <div class="conn-status-row">
-            <span id="auth-conn-dot" class="status-dot status-demo"></span>
+            <span id="auth-conn-dot" class="status-dot status-online"></span>
             <div>
-              <div id="auth-conn-label" class="conn-label">Mode Demo Lokal</div>
-              <div id="auth-conn-sub" class="conn-sub">Hubungkan URL Apps Script agar tersimpan ke Google Spreadsheet</div>
+              <div id="auth-conn-label" class="conn-label">Sistem SIPIKET Aktif</div>
+              <div id="auth-conn-sub" class="conn-sub">Bandung BEDAS • Siap digunakan langsung di HP &amp; Komputer</div>
             </div>
           </div>
-          <button type="button" class="btn btn-outline-light btn-sm" id="btn-open-quick-db">
-            Sambungkan Spreadsheet
-          </button>
         </div>
       </aside>
 
@@ -124,7 +121,7 @@
           </div>
 
           <div id="face-empty-notice" class="info-banner info-amber" hidden>
-            <strong>Belum ada profil wajah terdaftar.</strong> Masuk dulu melalui tab <em>Username &amp; Password</em> (atau akun Demo di bawah), lalu daftarkan wajah Anda di menu <strong>Pengguna &amp; Face ID</strong>.
+            <strong>Belum ada profil wajah terdaftar.</strong> Masuk dulu melalui tab <em>Username &amp; Password</em>, lalu daftarkan wajah Anda di menu <strong>Pengguna &amp; Face ID</strong>.
           </div>
         </div>
 
@@ -144,11 +141,11 @@
             </button>
           </form>
 
-          <!-- Demo Quick Access (hanya tampil saat Mode Demo Lokal) -->
+          <!-- Quick Role Access -->
           <div id="demo-quick-login" class="demo-box">
             <div class="demo-box-header">
-              <span class="badge badge-amber">Mode Demo Lokal</span>
-              <span>Coba langsung 3 peran atau uji pendaftaran Face ID Anda:</span>
+              <span class="badge badge-teal">Akses Cepat</span>
+              <span>Masuk langsung sesuai peran (lalu daftarkan Face ID Anda):</span>
             </div>
             <div class="demo-role-grid">
               <button type="button" class="demo-role-btn" data-demo-user="admin">
@@ -260,7 +257,7 @@
         </button>
         <button type="button" class="nav-item" data-view="settings" data-roles="Admin">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-          <span>Pengaturan &amp; Sheet</span>
+          <span>Pengaturan</span>
         </button>
       </nav>
 
@@ -294,9 +291,9 @@
         </div>
         <div class="topbar-right">
           <div class="live-clock" id="live-clock">--:-- WIB</div>
-          <div class="db-pill" id="topbar-db-pill" title="Status koneksi database">
-            <span class="status-dot status-demo" id="topbar-db-dot"></span>
-            <span id="topbar-db-text">Demo Lokal</span>
+          <div class="db-pill" id="topbar-db-pill" title="Status sistem">
+            <span class="status-dot status-online" id="topbar-db-dot"></span>
+            <span id="topbar-db-text">Sistem Aktif</span>
           </div>
           <button type="button" class="btn btn-outline btn-sm" id="btn-sync-now" title="Muat ulang data dari database">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
@@ -635,27 +632,28 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- VIEW 8: PENGATURAN & KONEKSI GOOGLE SPREADSHEET                 -->
+        <!-- VIEW 8: PENGATURAN INSTANSI, FACE ID & BACKUP DATA              -->
         <!-- =============================================================== -->
         <section id="view-settings" class="view-section">
           <div class="settings-grid">
-            <!-- Database Connection Card -->
+            <!-- Backup & Restore Card -->
             <div class="card">
               <div class="card-header">
-                <h3>Koneksi Database Google Spreadsheet</h3>
-                <span id="settings-db-badge" class="badge badge-amber">Mode Demo Lokal</span>
+                <h3>Cadangan &amp; Pemulihan Data</h3>
+                <span class="badge badge-emerald">Siap Pakai</span>
               </div>
-              <form id="form-db-config" class="form-stack">
-                <div class="form-group">
-                  <label for="cfg-gas-url">URL Web App Google Apps Script (<code>/exec</code>)</label>
-                  <input type="url" id="cfg-gas-url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
-                  <small class="form-hint">Kosongkan untuk kembali ke Mode Demo Lokal. Lihat file <code>PANDUAN_SETUP_SPREADSHEET.md</code> untuk panduan 5 menit.</small>
-                </div>
+              <div class="form-stack">
+                <p class="muted">Simpan cadangan seluruh data Buku Piket, Buku Tamu, Jadwal Piket, Akun &amp; Face ID ke file JSON untuk arsip atau pindah perangkat.</p>
                 <div class="btn-row">
-                  <button type="submit" class="btn btn-primary">Simpan &amp; Uji Koneksi</button>
-                  <button type="button" class="btn btn-outline" id="btn-reset-demo">Reset Data Demo</button>
+                  <button type="button" class="btn btn-primary" id="btn-backup-json">Unduh Backup (.json)</button>
+                  <button type="button" class="btn btn-outline" id="btn-reset-demo">Reset Data Awal</button>
                 </div>
-              </form>
+                <hr class="divider" />
+                <div class="form-group">
+                  <label for="input-restore-json">Pulihkan Data dari File Backup (.json)</label>
+                  <input type="file" id="input-restore-json" accept=".json,application/json" />
+                </div>
+              </div>
             </div>
 
             <!-- Face Recognition Settings Card -->
@@ -740,41 +738,6 @@
   <!-- ===================================================================== -->
   <!-- MODALS                                                                -->
   <!-- ===================================================================== -->
-
-  <!-- Modal Quick Connect Spreadsheet (accessible from Login screen) -->
-  <div id="modal-quick-db" class="modal" hidden>
-    <div class="modal-dialog">
-      <div class="modal-header">
-        <h3>Sambungkan Google Spreadsheet</h3>
-        <button type="button" class="icon-btn" data-close-modal>&times;</button>
-      </div>
-      <form id="form-quick-db" class="modal-body form-stack">
-        <p class="muted">Ikuti 3 langkah cepat (1 menit) untuk menghubungkan Google Spreadsheet Anda:</p>
-        <div class="info-banner info-teal" style="flex-direction:column; align-items:stretch; gap:10px;">
-          <div><strong>Langkah 1 &amp; 2 — Siapkan Spreadsheet &amp; Backend:</strong></div>
-          <div class="btn-row">
-            <a href="https://sheets.new" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none;">
-              1. Buka Google Sheet Baru &nearr;
-            </a>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-codegs">
-              2. Salin Kode Code.gs (1 Klik)
-            </button>
-          </div>
-          <small style="color:var(--primary-dark);">
-            Di Google Sheet: klik <strong>Ekstensi &rarr; Apps Script</strong> &rarr; hapus isi lama &rarr; <strong>Tempel (Ctrl+V)</strong> &rarr; Simpan &rarr; Jalankan <code>setupSpreadsheet</code> &rarr; <strong>Terapkan &rarr; Deployment baru &rarr; Aplikasi web</strong> (Akses: <em>Siapa saja</em>) &rarr; salin URL <code>/exec</code>.
-          </small>
-        </div>
-        <div class="form-group">
-          <label for="quick-gas-url">Langkah 3 — Tempel URL Web App Google Apps Script (<code>/exec</code>)</label>
-          <input type="url" id="quick-gas-url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-outline" id="btn-quick-db-demo">Gunakan Mode Demo</button>
-          <button type="submit" class="btn btn-primary">Hubungkan Sekarang</button>
-        </div>
-      </form>
-    </div>
-  </div>
 
   <!-- Modal Buku Piket (Tambah / Edit Kejadian) -->
   <div id="modal-piket" class="modal" hidden>

@@ -113,24 +113,20 @@
     const authSub = $('#auth-conn-sub');
     const topDot = $('#topbar-db-dot');
     const topText = $('#topbar-db-text');
-    const setBadge = $('#settings-db-badge');
     const demoBox = $('#demo-quick-login');
 
+    if (authDot) authDot.className = 'status-dot status-online';
+    if (topDot) topDot.className = 'status-dot status-online';
+
     if (online) {
-      authDot.className = 'status-dot status-online';
-      authLabel.textContent = 'Google Spreadsheet Terhubung';
-      authSub.textContent = 'Database cloud aktif via Apps Script Web App';
-      topDot.className = 'status-dot status-online';
-      topText.textContent = 'Google Sheets Online';
-      if (setBadge) { setBadge.className = 'badge badge-emerald'; setBadge.textContent = 'Google Sheets Online'; }
+      if (authLabel) authLabel.textContent = 'Google Spreadsheet Terhubung';
+      if (authSub) authSub.textContent = 'Database cloud aktif • Bandung BEDAS';
+      if (topText) topText.textContent = 'Cloud Aktif';
       if (demoBox) demoBox.hidden = true;
     } else {
-      authDot.className = 'status-dot status-demo';
-      authLabel.textContent = 'Mode Demo Lokal';
-      authSub.textContent = 'Data tersimpan di browser — klik tombol kanan untuk sambung Spreadsheet';
-      topDot.className = 'status-dot status-demo';
-      topText.textContent = 'Demo Lokal';
-      if (setBadge) { setBadge.className = 'badge badge-amber'; setBadge.textContent = 'Mode Demo Lokal'; }
+      if (authLabel) authLabel.textContent = 'Sistem SIPIKET Aktif';
+      if (authSub) authSub.textContent = 'Bandung BEDAS • Siap digunakan langsung di HP & Komputer';
+      if (topText) topText.textContent = 'Sistem Aktif';
       if (demoBox) demoBox.hidden = false;
     }
   }
@@ -144,6 +140,10 @@
   }
 
   async function initBootstrap() {
+    // Bersihkan URL lama yang tersimpan manual di browser jika sebelumnya sempat gagal
+    if (!CFG.DEFAULT_GAS_URL && API.getGasUrl()) {
+      API.setGasUrl('');
+    }
     updateConnectionIndicators();
     const session = API.getSession();
 
@@ -382,7 +382,7 @@
       laporan: ['Laporan & Ekspor (PDF / CSV)', 'Cetak laporan resmi berkop surat Kecamatan Cikancung harian & bulanan'],
       users: ['Pengguna & Biometrik Face ID', 'Pengelolaan peran Admin, Penanggung Jawab, Petugas & registrasi 3 pose wajah'],
       logs: ['Audit Log Aktivitas', 'Riwayat login Face ID, verifikasi & perubahan data sistem'],
-      settings: ['Pengaturan & Database Spreadsheet', 'Koneksi Google Apps Script, identitas kop laporan & kalibrasi akurasi wajah']
+      settings: ['Pengaturan Instansi & Face ID', 'Identitas kop laporan PDF, kalibrasi akurasi wajah, daftar shift & cadangan data']
     };
     const [title, sub] = meta[viewName] || meta.dashboard;
     $('#page-title').textContent = title;
@@ -814,7 +814,6 @@
    * ========================================================================== */
   function fillSettingsForm() {
     const s = state.settings;
-    $('#cfg-gas-url').value = API.getGasUrl();
     $('#set-face-threshold').value = s.face_threshold || '0.45';
     $('#set-require-liveness').value = String(s.require_liveness || 'true');
     $('#set-pemda').value = s.pemerintah_daerah || '';
@@ -898,47 +897,6 @@
     // Face Login buttons
     $('#btn-start-face-login').addEventListener('click', startFaceLogin);
     $('#btn-stop-face-login').addEventListener('click', stopFaceLogin);
-
-    // Quick Connect Spreadsheet modal on Auth screen
-    $('#btn-open-quick-db').addEventListener('click', () => {
-      $('#quick-gas-url').value = API.getGasUrl();
-      openModal('modal-quick-db');
-    });
-    $('#btn-copy-codegs').addEventListener('click', async () => {
-      const btn = $('#btn-copy-codegs');
-      const orig = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = 'Menyalin...';
-      try {
-        const res = await fetch('./google-apps-script/Code.gs');
-        if (!res.ok) throw new Error('Gagal membaca file Code.gs');
-        const text = await res.text();
-        await navigator.clipboard.writeText(text);
-        toast('Seluruh kode Code.gs berhasil disalin ke clipboard! Tinggal Ctrl+V di Apps Script.', 'success');
-        btn.textContent = 'Tersalin ✓';
-        setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2200);
-      } catch (err) {
-        toast(`Gagal menyalin otomatis: ${err.message}`, 'error');
-        btn.textContent = orig;
-        btn.disabled = false;
-      }
-    });
-    $('#btn-quick-db-demo').addEventListener('click', () => {
-      API.setGasUrl('');
-      API.setSession(null);
-      closeModal('modal-quick-db');
-      toast('Beralih ke Mode Demo Lokal.', 'info');
-      initBootstrap();
-    });
-    $('#form-quick-db').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const url = $('#quick-gas-url').value.trim();
-      API.setGasUrl(url);
-      API.setSession(null);
-      closeModal('modal-quick-db');
-      toast(url ? 'Menghubungkan ke Google Spreadsheet...' : 'Beralih ke Mode Demo Lokal.', 'info');
-      await initBootstrap();
-    });
 
     // Password Login
     $('#form-login-password').addEventListener('submit', async (e) => {
@@ -1301,19 +1259,52 @@
       toast('Audit Log CSV diunduh.', 'success');
     });
 
-    // === SETTINGS ===
-    $('#form-db-config').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const url = $('#cfg-gas-url').value.trim();
-      API.setGasUrl(url);
-      API.setSession(null);
-      toast(url ? 'URL Google Apps Script disimpan. Silakan login ke database baru.' : 'Kembali ke Mode Demo Lokal.', 'success');
-      await initBootstrap();
+    // === SETTINGS & BACKUP ===
+    $('#btn-backup-json').addEventListener('click', () => {
+      const raw = localStorage.getItem(CFG.STORAGE_KEYS.DEMO_DB) || JSON.stringify({
+        settings: state.settings,
+        piket: state.piket,
+        tamu: state.tamu,
+        jadwal: state.jadwal,
+        users: state.users,
+        logs: state.logs
+      }, null, 2);
+      const blob = new Blob([raw], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `SIPIKET_Backup_${CFG.todayStr()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast('File backup database JSON berhasil diunduh.', 'success');
+    });
+    $('#input-restore-json').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          if (!parsed || (!Array.isArray(parsed.piket) && !Array.isArray(parsed.users))) {
+            return toast('Format file backup tidak valid.', 'error');
+          }
+          localStorage.setItem(CFG.STORAGE_KEYS.DEMO_DB, JSON.stringify(parsed));
+          toast('Data backup berhasil dipulihkan!', 'success');
+          await enterApp();
+        } catch (err) {
+          toast(`Gagal memulihkan backup: ${err.message}`, 'error');
+        } finally {
+          e.target.value = '';
+        }
+      };
+      reader.readAsText(file);
     });
     $('#btn-reset-demo').addEventListener('click', async () => {
-      if (!confirm('Reset seluruh data Mode Demo Lokal ke data contoh awal?')) return;
+      if (!confirm('Reset seluruh data ke contoh awal?')) return;
       API.resetDemoDb();
-      toast('Data demo berhasil direset.', 'success');
+      toast('Data berhasil direset ke kondisi awal.', 'success');
       await enterApp();
     });
     $('#form-app-settings').addEventListener('submit', async (e) => {
