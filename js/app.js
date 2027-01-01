@@ -2373,6 +2373,15 @@
       };
       reader.readAsText(file);
     });
+    $('#btn-copy-apk-link').addEventListener('click', async () => {
+      const apkUrl = 'https://github.com/yudakangka-debug/PIKET/releases/latest/download/SIPIKET-Cikancung.apk';
+      try {
+        await navigator.clipboard.writeText(apkUrl);
+        toast('Link unduhan APK Android berhasil disalin! Siap dibagikan ke WhatsApp.', 'success');
+      } catch {
+        prompt('Salin link unduhan APK Android berikut:', apkUrl);
+      }
+    });
     $('#btn-reset-demo').addEventListener('click', async () => {
       if (!confirm('Reset seluruh data ke contoh awal?')) return;
       API.resetDemoDb();
@@ -2634,6 +2643,10 @@
    * INIT
    * ========================================================================== */
   document.addEventListener('DOMContentLoaded', () => {
+    // Sembunyikan tombol "Unduh APK" jika sudah dibuka dari dalam aplikasi Android APK
+    if (window.SIPIKETAndroid) {
+      $$('.web-only-apk').forEach((el) => { el.hidden = true; });
+    }
     bindEvents();
     updateClock();
     setInterval(updateClock, 1000);
