@@ -438,10 +438,31 @@
     $('#kpi-piket-today').textContent = piketToday.length;
     $('#kpi-piket-month').textContent = `${piketMonth.length} kejadian bulan ini`;
     $('#kpi-piket-pending').textContent = piketPending.length;
+    const verifiedCount = state.piket.filter((p) => p.status === 'Terverifikasi').length;
+    const verifEl = $('#kpi-piket-verif-rate');
+    if (verifEl) {
+      verifEl.textContent = state.piket.length
+        ? `${verifiedCount} dari ${state.piket.length} laporan terverifikasi PJ`
+        : 'Belum ada laporan menunggu';
+    }
     $('#kpi-tamu-today').textContent = tamuToday.length;
     $('#kpi-tamu-active').textContent = `${tamuActive.length} tamu sedang berkunjung`;
     $('#kpi-jadwal-today').textContent = jadwalToday.length;
     $('#kpi-jadwal-date').textContent = `${CFG.getDayNameId(today)}, ${REP.formatDateIndo(today)}`;
+
+    // Perbarui Hero Banner Dashboard
+    const heroDate = $('#dash-hero-date');
+    const heroGreet = $('#dash-hero-greeting');
+    const heroKel = $('#dash-hero-kelompok');
+    if (heroDate) heroDate.textContent = `${CFG.getDayNameId(today)}, ${REP.formatDateIndo(today)} • ${state.settings.nama_instansi || 'KECAMATAN CIKANCUNG'}`;
+    if (heroGreet && state.user) {
+      const hr = new Date().getHours();
+      const salam = hr < 11 ? 'Selamat Pagi' : hr < 15 ? 'Selamat Siang' : hr < 18 ? 'Selamat Sore' : 'Selamat Malam';
+      heroGreet.textContent = `${salam}, ${state.user.nama_lengkap}`;
+    }
+    if (heroKel && grpToday) {
+      heroKel.innerHTML = `Bertugas hari ini: <strong>${REP.escHtml(grpToday.label)}</strong> &bull; Penanggung Jawab: <strong>${REP.escHtml(grpToday.pj)}</strong> (${grpToday.members.length} personel)`;
+    }
 
     const bPiket = $('#badge-pending-piket');
     bPiket.textContent = piketPending.length;

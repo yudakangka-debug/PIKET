@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=2.1.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.2.0" />
 </head>
 <body>
   <!-- Toast Notification Container -->
@@ -97,6 +97,8 @@
           <div class="face-stage">
             <video id="login-face-video" autoplay muted playsinline></video>
             <canvas id="login-face-canvas" class="face-overlay"></canvas>
+            <div class="face-scan-corners" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+            <div class="face-scan-beam" aria-hidden="true"></div>
             <div class="face-guide-oval" id="login-face-oval"></div>
             <div class="face-hud-top">
               <span class="face-pill" id="login-model-badge">AI Wajah: Siap dimuat</span>
@@ -308,6 +310,32 @@
         <!-- VIEW 1: DASHBOARD                                               -->
         <!-- =============================================================== -->
         <section id="view-dashboard" class="view-section active">
+          <!-- Executive Hero Welcome Banner -->
+          <div class="dash-hero">
+            <div class="dash-hero-main">
+              <div class="dash-hero-eyebrow">
+                <span class="pulse-dot"></span>
+                <span id="dash-hero-date">Pemerintah Kecamatan Cikancung • Bandung BEDAS</span>
+              </div>
+              <h2 class="dash-hero-title" id="dash-hero-greeting">Selamat Bertugas!</h2>
+              <p class="dash-hero-sub" id="dash-hero-kelompok">Memuat informasi kelompok piket hari ini...</p>
+            </div>
+            <div class="dash-hero-actions">
+              <button type="button" class="btn btn-gold" id="qa-add-piket">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                Catat Kejadian Piket
+              </button>
+              <button type="button" class="btn btn-glass" id="qa-add-tamu">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
+                Catat Tamu Masuk
+              </button>
+              <button type="button" class="btn btn-glass" id="qa-print-today">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                Rekap Hari Ini
+              </button>
+            </div>
+          </div>
+
           <div id="banner-face-reminder" class="info-banner info-amber" hidden>
             <div>
               <strong>Face ID Anda belum terdaftar.</strong> Daftarkan 3 pose wajah Anda sekarang agar login berikutnya cukup pindai wajah!
@@ -318,32 +346,45 @@
           <!-- KPI Cards -->
           <div class="kpi-grid">
             <article class="kpi-card kpi-teal">
-              <div class="kpi-label">Kejadian Piket Hari Ini</div>
+              <div class="kpi-head">
+                <span class="kpi-label">Kejadian Piket Hari Ini</span>
+                <span class="kpi-icon kpi-icon-teal">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                </span>
+              </div>
               <div class="kpi-value" id="kpi-piket-today">0</div>
               <div class="kpi-sub" id="kpi-piket-month">0 kejadian bulan ini</div>
             </article>
             <article class="kpi-card kpi-amber">
-              <div class="kpi-label">Menunggu Verifikasi PJ</div>
+              <div class="kpi-head">
+                <span class="kpi-label">Menunggu Verifikasi PJ</span>
+                <span class="kpi-icon kpi-icon-amber">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                </span>
+              </div>
               <div class="kpi-value" id="kpi-piket-pending">0</div>
-              <div class="kpi-sub">Laporan belum diverifikasi</div>
+              <div class="kpi-sub" id="kpi-piket-verif-rate">Laporan belum diverifikasi</div>
             </article>
             <article class="kpi-card kpi-blue">
-              <div class="kpi-label">Buku Tamu Hari Ini</div>
+              <div class="kpi-head">
+                <span class="kpi-label">Buku Tamu Hari Ini</span>
+                <span class="kpi-icon kpi-icon-blue">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                </span>
+              </div>
               <div class="kpi-value" id="kpi-tamu-today">0</div>
               <div class="kpi-sub" id="kpi-tamu-active">0 tamu sedang berkunjung</div>
             </article>
             <article class="kpi-card kpi-emerald">
-              <div class="kpi-label">Petugas Piket Hari Ini</div>
+              <div class="kpi-head">
+                <span class="kpi-label">Petugas Piket Hari Ini</span>
+                <span class="kpi-icon kpi-icon-emerald">
+                  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                </span>
+              </div>
               <div class="kpi-value" id="kpi-jadwal-today">0</div>
               <div class="kpi-sub" id="kpi-jadwal-date">Jadwal aktif</div>
             </article>
-          </div>
-
-          <!-- Quick Actions -->
-          <div class="quick-actions-bar">
-            <button type="button" class="btn btn-primary" id="qa-add-piket">+ Catat Kejadian Piket</button>
-            <button type="button" class="btn btn-secondary" id="qa-add-tamu">+ Catat Tamu Masuk</button>
-            <button type="button" class="btn btn-outline" id="qa-print-today">Cetak Rekap Hari Ini</button>
           </div>
 
           <!-- Dashboard 2-Column Grid -->
@@ -1214,10 +1255,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.1.0"></script>
-  <script defer src="js/api.js?v=2.1.0"></script>
-  <script defer src="js/face-auth.js?v=2.1.0"></script>
-  <script defer src="js/reports.js?v=2.1.0"></script>
-  <script defer src="js/app.js?v=2.1.0"></script>
+  <script defer src="js/config.js?v=2.2.0"></script>
+  <script defer src="js/api.js?v=2.2.0"></script>
+  <script defer src="js/face-auth.js?v=2.2.0"></script>
+  <script defer src="js/reports.js?v=2.2.0"></script>
+  <script defer src="js/app.js?v=2.2.0"></script>
 </body>
 </html>
