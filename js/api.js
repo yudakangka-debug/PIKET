@@ -122,23 +122,31 @@ window.SIPIKET_API = (() => {
 
     const session = getSession();
     let res;
-    if (action === 'bootstrap_status') {
-      const sep = url.includes('?') ? '&' : '?';
-      res = await fetch(`${url}${sep}action=bootstrap_status&t=${Date.now()}`, {
-        method: 'GET',
-        redirect: 'follow'
-      });
-    } else {
-      res = await fetch(url, {
-        method: 'POST',
-        redirect: 'follow',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action,
-          payload,
-          token: session ? session.token : ''
-        })
-      });
+    try {
+      if (action === 'bootstrap_status') {
+        const sep = url.includes('?') ? '&' : '?';
+        res = await fetch(`${url}${sep}action=bootstrap_status&t=${Date.now()}`, {
+          method: 'GET',
+          mode: 'cors',
+          credentials: 'omit',
+          redirect: 'follow'
+        });
+      } else {
+        res = await fetch(url, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action,
+            payload,
+            token: session ? session.token : ''
+          })
+        });
+      }
+    } catch (netErr) {
+      throw new Error('Gagal terhubung (Failed to fetch / CORS diblokir). Pastikan di Apps Script → Terapkan → Kelola deployment: "Yang memiliki akses" diatur ke "Siapa saja (Anyone)" (bukan Hanya saya), dan URL berakhiran /exec.');
     }
 
     if (!res.ok) {
