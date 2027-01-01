@@ -1,0 +1,18 @@
+{
+  "name": "SIPIKET — Kecamatan Cikancung",
+  "short_name": "SIPIKET",
+  "description": "Aplikasi Buku Piket Kejadian, Buku Tamu & Jadwal Piket dengan Login Face Recognition dan Database Google Spreadsheet — Pemerintah Kecamatan Cikancung, Kab. Bandung.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b2e2f",
+  "theme_color": "#0f5156",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

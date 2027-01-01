@@ -1,0 +1,1470 @@
+/**
+ * SIPIKET — Main Application Controller
+ * Mengelola Autentikasi Face Recognition + RBAC (Admin, Penanggung Jawab, Petugas),
+ * Buku Piket (Catatan Kejadian), Buku Tamu, Jadwal Piket Fleksibel, Laporan PDF/CSV,
+ * Manajemen Pengguna & Biometrik Wajah, Audit Log, serta Pengaturan Spreadsheet.
+ */
+(() => {
+  const CFG = window.SIPIKET_CONFIG;
+  const API = window.SIPIKET_API;
+  const FACE = window.SIPIKET_FACE;
+  const REP = window.SIPIKET_REPORTS;
+
+  const state = {
+    user: null,
+    settings: { ...CFG.DEFAULT_SETTINGS },
+    piket: [],
+    tamu: [],
+    jadwal: [],
+    users: [],
+    logs: [],
+    activeView: 'dashboard',
+    faceLoginController: null,
+    faceEnrollController: null,
+    enrollTargetUser: null,
+    enrollDescriptors: [null, null, null],
+    enrollPoseIndex: 0,
+    pendingImportJadwal: []
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  /* ==========================================================================
+   * UTILITIES
+   * ========================================================================== */
+  function toast(message, type = 'info') {
+    const container = $('#toast-container');
+    const el = document.createElement('div');
+    el.className = `toast toast-${type}`;
+    el.textContent = message;
+    container.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s';
+      setTimeout(() => el.remove(), 260);
+    }, 3600);
+  }
+
+  function currentTimeHHMM() {
+    const d = new Date();
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
+  function getShiftList() {
+    try {
+      const arr = JSON.parse(state.settings.shift_list_json || '[]');
+      if (Array.isArray(arr) && arr.length) return arr;
+    } catch { /* ignore */ }
+    return ['Pagi (07:30 - 14:00)', 'Siang (14:00 - 20:00)', 'Malam (20:00 - 07:30)', 'Piket Harian (08:00 - 16:00)'];
+  }
+
+  function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = false;
+  }
+
+  function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = true;
+  }
+
+  function closeAllModals() {
+    $$('.modal').forEach((m) => (m.hidden = true));
+    stopEnrollCamera();
+  }
+
+  function updateClock() {
+    const el = $('#live-clock');
+    if (!el) return;
+    const now = new Date();
+    const tgl = now.toLocaleDateString('id-ID', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+    const jam = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    el.textContent = `${tgl} • ${jam} WIB`;
+  }
+
+  function roleBadgeClass(role) {
+    if (role === 'Admin') return 'badge-danger';
+    if (role === 'Penanggung Jawab') return 'badge-amber';
+    return 'badge-teal';
+  }
+
+  function priorityBadgeClass(p) {
+    if (p === 'Darurat') return 'badge-danger';
+    if (p === 'Tinggi') return 'badge-amber';
+    if (p === 'Sedang') return 'badge-blue';
+    return 'badge-emerald';
+  }
+
+  function statusPiketBadgeClass(s) {
+    if (s === 'Terverifikasi') return 'badge-emerald';
+    if (s === 'Selesai') return 'badge-teal';
+    if (s === 'Dalam Penanganan') return 'badge-amber';
+    return 'badge-slate';
+  }
+
+  /* ==========================================================================
+   * CONNECTION STATUS & BOOTSTRAP
+   * ========================================================================== */
+  function updateConnectionIndicators() {
+    const online = API.isOnlineMode();
+    const authDot = $('#auth-conn-dot');
+    const authLabel = $('#auth-conn-label');
+    const authSub = $('#auth-conn-sub');
+    const topDot = $('#topbar-db-dot');
+    const topText = $('#topbar-db-text');
+    const setBadge = $('#settings-db-badge');
+    const demoBox = $('#demo-quick-login');
+
+    if (online) {
+      authDot.className = 'status-dot status-online';
+      authLabel.textContent = 'Google Spreadsheet Terhubung';
+      authSub.textContent = 'Database cloud aktif via Apps Script Web App';
+      topDot.className = 'status-dot status-online';
+      topText.textContent = 'Google Sheets Online';
+      if (setBadge) { setBadge.className = 'badge badge-emerald'; setBadge.textContent = 'Google Sheets Online'; }
+      if (demoBox) demoBox.hidden = true;
+    } else {
+      authDot.className = 'status-dot status-demo';
+      authLabel.textContent = 'Mode Demo Lokal';
+      authSub.textContent = 'Data tersimpan di browser — klik tombol kanan untuk sambung Spreadsheet';
+      topDot.className = 'status-dot status-demo';
+      topText.textContent = 'Demo Lokal';
+      if (setBadge) { setBadge.className = 'badge badge-amber'; setBadge.textContent = 'Mode Demo Lokal'; }
+      if (demoBox) demoBox.hidden = false;
+    }
+  }
+
+  function applyBranding() {
+    const s = state.settings;
+    $('#auth-pemda').textContent = s.pemerintah_daerah || CFG.DEFAULT_SETTINGS.pemerintah_daerah;
+    $('#auth-instansi').textContent = s.nama_instansi || CFG.DEFAULT_SETTINGS.nama_instansi;
+    $('#sidebar-instansi').textContent = s.nama_instansi || CFG.DEFAULT_SETTINGS.nama_instansi;
+    $('#chk-login-liveness').checked = String(s.require_liveness || 'true') === 'true';
+  }
+
+  async function initBootstrap() {
+    updateConnectionIndicators();
+    const session = API.getSession();
+
+    try {
+      const boot = await API.call('bootstrap_status');
+      if (boot.ok) {
+        if (boot.settings) state.settings = { ...CFG.DEFAULT_SETTINGS, ...boot.settings };
+        applyBranding();
+
+        const emptyNotice = $('#face-empty-notice');
+        if (emptyNotice) emptyNotice.hidden = Number(boot.enrolledFacesCount || 0) > 0;
+
+        if (boot.needsSetup && API.isOnlineMode()) {
+          // Spreadsheet baru: tampilkan wizard aktivasi Admin pertama
+          showAuthScreen();
+          switchAuthTab('setup-admin');
+          $('#auth-tabs').hidden = true;
+          $('#auth-heading').textContent = 'Aktivasi Admin Pertama';
+          $('#auth-subheading').textContent = 'Database Google Spreadsheet siap. Buat akun Administrator utama Anda.';
+          return;
+        }
+      } else if (API.isOnlineMode()) {
+        toast(boot.error || 'Gagal terhubung ke Google Apps Script.', 'error');
+      }
+    } catch (err) {
+      if (API.isOnlineMode()) {
+        toast(`Koneksi Spreadsheet gagal: ${err.message}`, 'error');
+      }
+    }
+
+    if (session && session.token) {
+      await enterApp();
+    } else {
+      showAuthScreen();
+    }
+  }
+
+  /* ==========================================================================
+   * AUTH SCREEN & FACE RECOGNITION LOGIN
+   * ========================================================================== */
+  function showAuthScreen() {
+    stopFaceLogin();
+    $('#app-shell').hidden = true;
+    $('#auth-screen').hidden = false;
+    $('#auth-tabs').hidden = false;
+    $('#auth-heading').textContent = 'Masuk ke Aplikasi SIPIKET';
+    $('#auth-subheading').textContent = 'Gunakan pemindaian wajah biometrik atau kredensial akun Anda.';
+    updateConnectionIndicators();
+  }
+
+  function switchAuthTab(tabName) {
+    if (tabName !== 'face') stopFaceLogin();
+    $$('.auth-tab').forEach((b) => b.classList.toggle('active', b.dataset.authTab === tabName));
+    $$('.auth-tab-content').forEach((c) => c.classList.toggle('active', c.id === `tab-${tabName}`));
+  }
+
+  async function startFaceLogin() {
+    const btnStart = $('#btn-start-face-login');
+    const btnStop = $('#btn-stop-face-login');
+    const statusEl = $('#login-face-status');
+    const modelBadge = $('#login-model-badge');
+    const livenessBadge = $('#login-liveness-badge');
+    const oval = $('#login-face-oval');
+    const requireLiveness = $('#chk-login-liveness').checked;
+
+    btnStart.disabled = true;
+    btnStart.textContent = 'Menyiapkan Kamera & AI Wajah...';
+
+    try {
+      state.faceLoginController = await FACE.startLoginScan({
+        videoEl: $('#login-face-video'),
+        canvasEl: $('#login-face-canvas'),
+        requireLiveness,
+        onStatus: (msg) => { statusEl.textContent = msg; },
+        onModelBadge: (msg) => { modelBadge.textContent = msg; },
+        onLivenessBadge: (msg) => { livenessBadge.textContent = msg; },
+        onOvalState: (st) => {
+          oval.classList.remove('ok', 'warn');
+          if (st) oval.classList.add(st);
+        },
+        onVerifyDescriptor: async (descriptor, livenessPassed) => {
+          const res = await API.call('login_face', { descriptor, livenessPassed });
+          if (res.ok) {
+            API.setSession({ token: res.token, user: res.user });
+            const conf = res.match ? `${res.match.confidence}%` : 'Tinggi';
+            toast(`Wajah dikenali! Selamat datang, ${res.user.nama_lengkap} (${res.user.role}) • Akurasi ${conf}`, 'success');
+            await enterApp();
+            return true;
+          } else {
+            statusEl.textContent = res.error || 'Wajah tidak dikenali. Coba posisikan ulang.';
+            oval.classList.remove('ok');
+            oval.classList.add('warn');
+            return false;
+          }
+        }
+      });
+      btnStart.hidden = true;
+      btnStop.hidden = false;
+    } catch (err) {
+      statusEl.textContent = err.message;
+      toast(err.message, 'error');
+      btnStart.disabled = false;
+      btnStart.textContent = 'Mulai Pindai Wajah';
+    }
+  }
+
+  function stopFaceLogin() {
+    if (state.faceLoginController) {
+      state.faceLoginController.stop();
+      state.faceLoginController = null;
+    } else {
+      FACE.stopCamera();
+    }
+    const btnStart = $('#btn-start-face-login');
+    const btnStop = $('#btn-stop-face-login');
+    if (btnStart) {
+      btnStart.hidden = false;
+      btnStart.disabled = false;
+      btnStart.textContent = 'Mulai Pindai Wajah';
+    }
+    if (btnStop) btnStop.hidden = true;
+    const canvas = $('#login-face-canvas');
+    if (canvas) {
+      const ctx = canvas.getContext('2d');
+      ctx && ctx.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  /* ==========================================================================
+   * ENTER APP & LOAD ALL DATA
+   * ========================================================================== */
+  async function enterApp() {
+    stopFaceLogin();
+    try {
+      const res = await API.call('get_all_data');
+      if (!res.ok) {
+        API.setSession(null);
+        toast(res.error || 'Sesi berakhir. Silakan login kembali.', 'error');
+        showAuthScreen();
+        return;
+      }
+
+      state.user = res.user;
+      state.piket = res.piket || [];
+      state.tamu = res.tamu || [];
+      state.jadwal = res.jadwal || [];
+      state.users = res.usersSummary || [];
+      state.logs = res.logs || [];
+      state.settings = { ...CFG.DEFAULT_SETTINGS, ...(res.settings || {}) };
+
+      // Perbarui cache user di sesi
+      const curSess = API.getSession();
+      if (curSess) API.setSession({ ...curSess, user: state.user });
+
+      $('#auth-screen').hidden = true;
+      $('#app-shell').hidden = false;
+
+      applyBranding();
+      applyRolePermissions();
+      populateStaticSelects();
+      initDefaultFilterValues();
+      renderAll();
+      navigateTo(state.activeView || 'dashboard');
+    } catch (err) {
+      toast(`Gagal memuat data: ${err.message}`, 'error');
+      showAuthScreen();
+    }
+  }
+
+  function applyRolePermissions() {
+    const role = state.user.role;
+    $('#sidebar-user-name').textContent = state.user.nama_lengkap;
+    $('#sidebar-user-role').textContent = role;
+    $('#sidebar-avatar').textContent = (state.user.nama_lengkap || 'U').slice(0, 1).toUpperCase();
+
+    // Tampilkan/sembunyikan menu sesuai Role
+    $$('[data-roles]').forEach((el) => {
+      const allowed = el.dataset.roles.split(',').map((s) => s.trim());
+      el.hidden = !allowed.includes(role);
+    });
+
+    const hasAdminMenu = role === 'Admin' || role === 'Penanggung Jawab';
+    $('#nav-admin-label').hidden = !hasAdminMenu;
+    $('#jadwal-manage-actions').hidden = !hasAdminMenu;
+
+    // Pengingat pendaftaran Face ID jika user belum mendaftarkan wajahnya
+    $('#banner-face-reminder').hidden = Boolean(state.user.face_enrolled);
+  }
+
+  function populateStaticSelects() {
+    const shifts = getShiftList();
+    const fillSelect = (id, list, keepFirst = false) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const first = keepFirst && el.options.length ? el.options[0].outerHTML : '';
+      el.innerHTML = first + list.map((v) => `<option value="${REP.escHtml(v)}">${REP.escHtml(v)}</option>`).join('');
+    };
+
+    fillSelect('piket-shift', shifts);
+    fillSelect('jadwal-shift', shifts);
+    fillSelect('piket-kategori', CFG.KATEGORI_PIKET);
+    fillSelect('piket-filter-kategori', CFG.KATEGORI_PIKET, true);
+    fillSelect('tamu-tujuan', CFG.UNIT_BIDANG);
+
+    // Dropdown pilih petugas di modal jadwal
+    const selPetugas = $('#jadwal-petugas-select');
+    if (selPetugas) {
+      selPetugas.innerHTML = '<option value="">-- Ketik Manual --</option>' +
+        state.users.map((u) => `<option value="${REP.escHtml(u.id)}" data-nama="${REP.escHtml(u.nama_lengkap)}" data-unit="${REP.escHtml(u.unit_bidang)}">${REP.escHtml(u.nama_lengkap)} (${REP.escHtml(u.role)})</option>`).join('');
+    }
+  }
+
+  function initDefaultFilterValues() {
+    const today = CFG.todayStr();
+    const month = today.slice(0, 7);
+    if (!$('#jadwal-filter-month').value) $('#jadwal-filter-month').value = month;
+    if (!$('#rep-month').value) $('#rep-month').value = month;
+    if (!$('#rep-date-single').value) $('#rep-date-single').value = today;
+    if (!$('#rep-date-from').value) $('#rep-date-from').value = `${month}-01`;
+    if (!$('#rep-date-to').value) $('#rep-date-to').value = today;
+  }
+
+  function navigateTo(viewName) {
+    const target = document.getElementById(`view-${viewName}`);
+    if (!target) viewName = 'dashboard';
+    state.activeView = viewName;
+
+    $$('.view-section').forEach((s) => s.classList.toggle('active', s.id === `view-${viewName}`));
+    $$('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewName));
+
+    const meta = {
+      dashboard: ['Dashboard Operasional', 'Ringkasan Buku Piket, Buku Tamu & Jadwal Piket hari ini'],
+      piket: ['Buku Piket (Catatan Kejadian)', 'Pencatatan kronologi kejadian, tindak lanjut & verifikasi Penanggung Jawab'],
+      tamu: ['Buku Tamu Instansi', 'Registrasi kunjungan tamu, tujuan bidang & check-out real-time'],
+      jadwal: ['Jadwal Piket Petugas', 'Pengaturan regu, shift & penugasan piket (siap disesuaikan format custom)'],
+      laporan: ['Laporan & Ekspor (PDF / CSV)', 'Cetak laporan resmi berkop surat Kecamatan Cikancung harian & bulanan'],
+      users: ['Pengguna & Biometrik Face ID', 'Pengelolaan peran Admin, Penanggung Jawab, Petugas & registrasi 3 pose wajah'],
+      logs: ['Audit Log Aktivitas', 'Riwayat login Face ID, verifikasi & perubahan data sistem'],
+      settings: ['Pengaturan & Database Spreadsheet', 'Koneksi Google Apps Script, identitas kop laporan & kalibrasi akurasi wajah']
+    };
+    const [title, sub] = meta[viewName] || meta.dashboard;
+    $('#page-title').textContent = title;
+    $('#page-subtitle').textContent = sub;
+
+    if (viewName === 'laporan') renderReportPreview();
+    if (viewName === 'settings') fillSettingsForm();
+
+    // Tutup sidebar mobile
+    $('#sidebar').classList.remove('open');
+    $('#sidebar-backdrop').classList.remove('show');
+  }
+
+  /* ==========================================================================
+   * RENDER ALL VIEWS
+   * ========================================================================== */
+  function renderAll() {
+    renderDashboard();
+    renderPiketTable();
+    renderTamuTable();
+    renderJadwalTable();
+    renderUsersTable();
+    renderLogsTable();
+    if (state.activeView === 'laporan') renderReportPreview();
+  }
+
+  function renderDashboard() {
+    const today = CFG.todayStr();
+    const monthPrefix = today.slice(0, 7);
+
+    const piketToday = state.piket.filter((p) => String(p.tanggal).slice(0, 10) === today);
+    const piketMonth = state.piket.filter((p) => String(p.tanggal).slice(0, 7) === monthPrefix);
+    const piketPending = state.piket.filter((p) => p.status !== 'Terverifikasi');
+
+    const tamuToday = state.tamu.filter((t) => String(t.tanggal).slice(0, 10) === today);
+    const tamuActive = state.tamu.filter((t) => t.status === 'Berkunjung');
+
+    const jadwalToday = state.jadwal.filter((j) => String(j.tanggal).slice(0, 10) === today);
+
+    $('#kpi-piket-today').textContent = piketToday.length;
+    $('#kpi-piket-month').textContent = `${piketMonth.length} kejadian bulan ini`;
+    $('#kpi-piket-pending').textContent = piketPending.length;
+    $('#kpi-tamu-today').textContent = tamuToday.length;
+    $('#kpi-tamu-active').textContent = `${tamuActive.length} tamu sedang berkunjung`;
+    $('#kpi-jadwal-today').textContent = jadwalToday.length;
+    $('#kpi-jadwal-date').textContent = `${CFG.getDayNameId(today)}, ${REP.formatDateIndo(today)}`;
+
+    const bPiket = $('#badge-pending-piket');
+    bPiket.textContent = piketPending.length;
+    bPiket.hidden = piketPending.length === 0;
+
+    const bTamu = $('#badge-active-tamu');
+    bTamu.textContent = tamuActive.length;
+    bTamu.hidden = tamuActive.length === 0;
+
+    // Kejadian Terbaru
+    const recentPiket = [...state.piket].sort((a, b) => String(b.tanggal + b.waktu).localeCompare(String(a.tanggal + a.waktu))).slice(0, 5);
+    $('#dash-recent-piket').innerHTML = recentPiket.length
+      ? recentPiket.map((p) => `
+        <div class="list-item">
+          <div class="list-item-top">
+            <span class="list-item-title">${REP.escHtml(p.kategori)} — ${REP.escHtml(p.lokasi)}</span>
+            <div class="action-btns">
+              <span class="badge ${priorityBadgeClass(p.prioritas)}">${REP.escHtml(p.prioritas)}</span>
+              <span class="badge ${statusPiketBadgeClass(p.status)}">${REP.escHtml(p.status)}</span>
+            </div>
+          </div>
+          <p class="list-item-desc">${REP.escHtml(p.uraian_kejadian)}</p>
+          <div class="list-item-meta">
+            <span>📅 ${REP.escHtml(p.tanggal)} ${REP.escHtml(p.waktu)} WIB</span>
+            <span>👤 ${REP.escHtml(p.petugas_nama)}</span>
+            <span>🕒 ${REP.escHtml(p.shift)}</span>
+          </div>
+        </div>
+      `).join('')
+      : '<div class="empty-state">Belum ada catatan kejadian piket.</div>';
+
+    // Jadwal Piket Hari Ini
+    $('#dash-today-jadwal').innerHTML = jadwalToday.length
+      ? jadwalToday.map((j) => `
+        <div class="list-item">
+          <div class="list-item-top">
+            <span class="list-item-title">${REP.escHtml(j.petugas_nama)}</span>
+            <span class="badge badge-teal">${REP.escHtml(j.shift)}</span>
+          </div>
+          <div class="list-item-meta">
+            <span>Regu: ${REP.escHtml(j.regu_kelompok)}</span>
+            <span>PJ: ${REP.escHtml(j.penanggung_jawab)}</span>
+            <span>Status: <strong>${REP.escHtml(j.status_tugas)}</strong></span>
+          </div>
+        </div>
+      `).join('')
+      : '<div class="empty-state">Belum ada jadwal piket terdaftar untuk hari ini.</div>';
+
+    // Tamu Sedang Berkunjung
+    $('#dash-active-tamu').innerHTML = tamuActive.length
+      ? tamuActive.slice(0, 5).map((t) => `
+        <div class="list-item">
+          <div class="list-item-top">
+            <div>
+              <div class="list-item-title">${REP.escHtml(t.nama_tamu)} <span class="muted">(${REP.escHtml(t.instansi_asal)})</span></div>
+              <div class="list-item-meta">Masuk ${REP.escHtml(t.jam_masuk)} • Tujuan: ${REP.escHtml(t.tujuan_bidang)}</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-xs" data-checkout-tamu="${REP.escHtml(t.id)}">Check-Out</button>
+          </div>
+        </div>
+      `).join('')
+      : '<div class="empty-state">Tidak ada tamu yang sedang berkunjung saat ini.</div>';
+  }
+
+  function renderPiketTable() {
+    const q = ($('#piket-search').value || '').toLowerCase();
+    const from = $('#piket-date-from').value;
+    const to = $('#piket-date-to').value;
+    const kat = $('#piket-filter-kategori').value;
+    const st = $('#piket-filter-status').value;
+
+    const filtered = state.piket.filter((p) => {
+      const d = String(p.tanggal || '').slice(0, 10);
+      if (from && d < from) return false;
+      if (to && d > to) return false;
+      if (kat && p.kategori !== kat) return false;
+      if (st && p.status !== st) return false;
+      if (q) {
+        const hay = `${p.uraian_kejadian} ${p.tindak_lanjut} ${p.lokasi} ${p.petugas_nama} ${p.kategori}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => String(b.tanggal + b.waktu).localeCompare(String(a.tanggal + a.waktu)));
+
+    const canVerify = state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab';
+    const isAdmin = state.user.role === 'Admin';
+
+    $('#tbody-piket').innerHTML = filtered.length
+      ? filtered.map((p) => {
+        const canEdit = isAdmin || canVerify || (p.petugas_id === state.user.id && p.status !== 'Terverifikasi');
+        return `
+          <tr>
+            <td>
+              <div class="cell-main">${REP.escHtml(p.tanggal)} • ${REP.escHtml(p.waktu)}</div>
+              <div class="cell-sub">${REP.escHtml(p.shift)}</div>
+            </td>
+            <td>
+              <div class="cell-main">${REP.escHtml(p.kategori)}</div>
+              <div class="cell-sub"><span class="badge ${priorityBadgeClass(p.prioritas)}">${REP.escHtml(p.prioritas)}</span></div>
+            </td>
+            <td>
+              <div class="cell-main">${REP.escHtml(p.lokasi)}</div>
+              <div class="cell-sub">${REP.escHtml(p.unit_bidang)}</div>
+            </td>
+            <td style="min-width:240px;">
+              <div>${REP.escHtml(p.uraian_kejadian)}</div>
+              ${p.tindak_lanjut ? `<div class="cell-sub"><strong>Tindak Lanjut:</strong> ${REP.escHtml(p.tindak_lanjut)}</div>` : ''}
+              ${p.catatan_pj ? `<div class="cell-sub" style="color:#065f46;"><strong>Catatan PJ:</strong> ${REP.escHtml(p.catatan_pj)}</div>` : ''}
+            </td>
+            <td>
+              <div class="cell-main">${REP.escHtml(p.petugas_nama)}</div>
+              ${p.verifikasi_oleh ? `<div class="cell-sub">Verif: ${REP.escHtml(p.verifikasi_oleh)}</div>` : ''}
+            </td>
+            <td><span class="badge ${statusPiketBadgeClass(p.status)}">${REP.escHtml(p.status)}</span></td>
+            <td class="text-right">
+              <div class="action-btns">
+                ${canVerify ? `<button type="button" class="btn btn-secondary btn-xs" data-verify-piket="${REP.escHtml(p.id)}">Verifikasi</button>` : ''}
+                ${canEdit ? `<button type="button" class="btn btn-outline btn-xs" data-edit-piket="${REP.escHtml(p.id)}">Edit</button>` : ''}
+                ${isAdmin ? `<button type="button" class="btn btn-danger btn-xs" data-del-piket="${REP.escHtml(p.id)}">Hapus</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('')
+      : '<tr><td colspan="7" class="empty-state">Tidak ada catatan kejadian Buku Piket yang cocok.</td></tr>';
+  }
+
+  function renderTamuTable() {
+    const q = ($('#tamu-search').value || '').toLowerCase();
+    const from = $('#tamu-date-from').value;
+    const to = $('#tamu-date-to').value;
+    const st = $('#tamu-filter-status').value;
+
+    const filtered = state.tamu.filter((t) => {
+      const d = String(t.tanggal || '').slice(0, 10);
+      if (from && d < from) return false;
+      if (to && d > to) return false;
+      if (st && t.status !== st) return false;
+      if (q) {
+        const hay = `${t.nama_tamu} ${t.instansi_asal} ${t.keperluan} ${t.tujuan_bidang} ${t.bertemu_dengan}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => String(b.tanggal + b.jam_masuk).localeCompare(String(a.tanggal + a.jam_masuk)));
+
+    const isAdmin = state.user.role === 'Admin';
+
+    $('#tbody-tamu').innerHTML = filtered.length
+      ? filtered.map((t) => `
+        <tr>
+          <td>
+            <div class="cell-main">${REP.escHtml(t.tanggal)}</div>
+            <div class="cell-sub">${REP.escHtml(t.jam_masuk)} – ${REP.escHtml(t.jam_keluar || 'Aktif')}</div>
+          </td>
+          <td>
+            <div class="cell-main">${REP.escHtml(t.nama_tamu)} <span class="badge badge-slate">${Number(t.jumlah_orang || 1)} org</span></div>
+            <div class="cell-sub">${REP.escHtml(t.instansi_asal)}</div>
+          </td>
+          <td>
+            <div class="cell-main">${REP.escHtml(t.no_hp || '-')}</div>
+            <div class="cell-sub">ID: ${REP.escHtml(t.nik_identitas || '-')}</div>
+          </td>
+          <td>
+            <div class="cell-main">${REP.escHtml(t.tujuan_bidang)}</div>
+            <div class="cell-sub">Bertemu: ${REP.escHtml(t.bertemu_dengan || '-')}</div>
+          </td>
+          <td style="min-width:200px;">
+            <div>${REP.escHtml(t.keperluan)}</div>
+            ${t.catatan ? `<div class="cell-sub">Ket: ${REP.escHtml(t.catatan)}</div>` : ''}
+          </td>
+          <td>
+            <span class="badge ${t.status === 'Berkunjung' ? 'badge-amber' : 'badge-emerald'}">${REP.escHtml(t.status)}</span>
+          </td>
+          <td class="text-right">
+            <div class="action-btns">
+              ${t.status === 'Berkunjung' ? `<button type="button" class="btn btn-primary btn-xs" data-checkout-tamu="${REP.escHtml(t.id)}">Check-Out</button>` : ''}
+              <button type="button" class="btn btn-outline btn-xs" data-edit-tamu="${REP.escHtml(t.id)}">Edit</button>
+              ${isAdmin ? `<button type="button" class="btn btn-danger btn-xs" data-del-tamu="${REP.escHtml(t.id)}">Hapus</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('')
+      : '<tr><td colspan="7" class="empty-state">Tidak ada data Buku Tamu yang cocok.</td></tr>';
+  }
+
+  function renderJadwalTable() {
+    const monthVal = $('#jadwal-filter-month').value;
+    const q = ($('#jadwal-search').value || '').toLowerCase();
+    const onlyMine = $('#jadwal-only-mine').checked;
+    const canManage = state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab';
+
+    const filtered = state.jadwal.filter((j) => {
+      if (monthVal && String(j.tanggal || '').slice(0, 7) !== monthVal) return false;
+      if (onlyMine) {
+        const matchId = j.petugas_id && j.petugas_id === state.user.id;
+        const matchName = String(j.petugas_nama || '').toLowerCase().includes(String(state.user.nama_lengkap || '').toLowerCase());
+        if (!matchId && !matchName) return false;
+      }
+      if (q) {
+        const hay = `${j.petugas_nama} ${j.regu_kelompok} ${j.shift} ${j.jabatan_unit} ${j.penanggung_jawab} ${j.keterangan}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => String(a.tanggal + a.shift).localeCompare(String(b.tanggal + b.shift)));
+
+    $('#tbody-jadwal').innerHTML = filtered.length
+      ? filtered.map((j) => `
+        <tr>
+          <td>
+            <div class="cell-main">${REP.escHtml(j.tanggal)}</div>
+            <div class="cell-sub">${REP.escHtml(j.hari || CFG.getDayNameId(j.tanggal))}</div>
+          </td>
+          <td><span class="badge badge-teal">${REP.escHtml(j.shift)}</span></td>
+          <td><strong>${REP.escHtml(j.regu_kelompok)}</strong></td>
+          <td><div class="cell-main">${REP.escHtml(j.petugas_nama)}</div></td>
+          <td>${REP.escHtml(j.jabatan_unit || '-')}</td>
+          <td>${REP.escHtml(j.penanggung_jawab || '-')}</td>
+          <td>
+            <span class="badge ${j.status_tugas === 'Hadir / Bertugas' || j.status_tugas === 'Selesai' ? 'badge-emerald' : 'badge-blue'}">${REP.escHtml(j.status_tugas)}</span>
+            ${j.keterangan ? `<div class="cell-sub">${REP.escHtml(j.keterangan)}</div>` : ''}
+          </td>
+          <td class="text-right">
+            <div class="action-btns">
+              ${canManage ? `
+                <button type="button" class="btn btn-outline btn-xs" data-edit-jadwal="${REP.escHtml(j.id)}">Edit</button>
+                <button type="button" class="btn btn-danger btn-xs" data-del-jadwal="${REP.escHtml(j.id)}">Hapus</button>
+              ` : '<span class="muted">-</span>'}
+            </div>
+          </td>
+        </tr>
+      `).join('')
+      : '<tr><td colspan="8" class="empty-state">Belum ada jadwal piket pada filter ini.</td></tr>';
+  }
+
+  function renderUsersTable() {
+    const isAdmin = state.user.role === 'Admin';
+    $('#tbody-users').innerHTML = state.users.length
+      ? state.users.map((u) => `
+        <tr>
+          <td>
+            <div class="cell-main">${REP.escHtml(u.nama_lengkap)}</div>
+            <div class="cell-sub">@${REP.escHtml(u.username)}</div>
+          </td>
+          <td>
+            <div class="cell-main">${REP.escHtml(u.jabatan || '-')}</div>
+            <div class="cell-sub">${REP.escHtml(u.unit_bidang || '-')} • NIP: ${REP.escHtml(u.nip || '-')}</div>
+          </td>
+          <td><span class="badge ${roleBadgeClass(u.role)}">${REP.escHtml(u.role)}</span></td>
+          <td>
+            ${u.face_enrolled
+              ? `<span class="badge badge-emerald">Terdaftar (${u.face_samples_count} pose)</span>`
+              : `<span class="badge badge-amber">Belum Terdaftar</span>`}
+          </td>
+          <td><span class="badge ${u.aktif !== 'TIDAK' ? 'badge-teal' : 'badge-slate'}">${u.aktif !== 'TIDAK' ? 'Aktif' : 'Nonaktif'}</span></td>
+          <td><span class="muted">${u.last_login ? REP.escHtml(String(u.last_login).slice(0, 16).replace('T', ' ')) : '-'}</span></td>
+          <td class="text-right">
+            <div class="action-btns">
+              ${(isAdmin || u.id === state.user.id) ? `<button type="button" class="btn btn-primary btn-xs" data-enroll-user="${REP.escHtml(u.id)}">${u.face_enrolled ? 'Perbarui Wajah' : 'Daftar Wajah'}</button>` : ''}
+              ${isAdmin ? `<button type="button" class="btn btn-outline btn-xs" data-edit-user="${REP.escHtml(u.id)}">Edit</button>` : ''}
+              ${(isAdmin && u.id !== state.user.id) ? `<button type="button" class="btn btn-danger btn-xs" data-del-user="${REP.escHtml(u.id)}">Hapus</button>` : ''}
+            </div>
+          </td>
+        </tr>
+      `).join('')
+      : '<tr><td colspan="7" class="empty-state">Belum ada data pengguna.</td></tr>';
+  }
+
+  function renderLogsTable() {
+    $('#tbody-logs').innerHTML = state.logs.length
+      ? state.logs.map((l) => `
+        <tr>
+          <td><span class="muted">${REP.escHtml(String(l.timestamp || '').slice(0, 19).replace('T', ' '))}</span></td>
+          <td><strong>${REP.escHtml(l.user_nama)}</strong></td>
+          <td><span class="badge ${roleBadgeClass(l.role)}">${REP.escHtml(l.role)}</span></td>
+          <td><code>${REP.escHtml(l.aksi)}</code> <span class="muted">${REP.escHtml(l.modul)}</span></td>
+          <td>${REP.escHtml(l.detail)}</td>
+          <td><span class="badge ${l.metode_auth === 'FACE_ID' ? 'badge-emerald' : 'badge-slate'}">${REP.escHtml(l.metode_auth)}</span></td>
+        </tr>
+      `).join('')
+      : '<tr><td colspan="6" class="empty-state">Belum ada catatan Audit Log.</td></tr>';
+  }
+
+  /* ==========================================================================
+   * REPORTS VIEW
+   * ========================================================================== */
+  function getCurrentReportDataset() {
+    return REP.buildReportDataset({
+      moduleType: $('#rep-module').value,
+      period: $('#rep-period').value,
+      singleDate: $('#rep-date-single').value,
+      monthVal: $('#rep-month').value,
+      customFrom: $('#rep-date-from').value,
+      customTo: $('#rep-date-to').value,
+      data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal }
+    });
+  }
+
+  function syncReportPeriodInputs() {
+    const p = $('#rep-period').value;
+    $('#rep-date-single-wrap').hidden = p !== 'harian';
+    $('#rep-month-wrap').hidden = p !== 'bulanan';
+    $('#rep-date-from-wrap').hidden = p !== 'custom';
+    $('#rep-date-to-wrap').hidden = p !== 'custom';
+    renderReportPreview();
+  }
+
+  function renderReportPreview() {
+    const ds = getCurrentReportDataset();
+    const total = ds.piket.length + ds.tamu.length + ds.jadwal.length;
+    $('#report-preview-count').textContent = `${ds.range.label} (${total} total baris)`;
+    $('#report-preview-body').innerHTML = REP.renderPreviewHTML(ds);
+  }
+
+  /* ==========================================================================
+   * FACE ENROLLMENT (3-POSE HIGH-ACCURACY REGISTRATION)
+   * ========================================================================== */
+  const POSE_LABELS = [
+    'Pose 1: Hadap Lurus ke Kamera',
+    'Pose 2: Miring Sedikit ke Kiri (10-15°)',
+    'Pose 3: Miring Sedikit ke Kanan (10-15°)'
+  ];
+
+  async function openFaceEnrollModal(userObj) {
+    state.enrollTargetUser = userObj;
+    state.enrollDescriptors = [null, null, null];
+    state.enrollPoseIndex = 0;
+
+    $('#enroll-target-name').textContent = userObj.nama_lengkap;
+    $('#enroll-target-role').textContent = userObj.role;
+    updateEnrollPoseUI();
+    openModal('modal-face-enroll');
+
+    try {
+      state.faceEnrollController = await FACE.startEnrollPreview({
+        videoEl: $('#enroll-face-video'),
+        canvasEl: $('#enroll-face-canvas'),
+        onModelBadge: (msg) => { $('#enroll-model-badge').textContent = msg; },
+        onFrameState: ({ ready, score, message }) => {
+          $('#enroll-quality-badge').textContent = score ? `Deteksi: ${Math.round(score * 100)}%` : 'Kualitas: -';
+          $('#enroll-status').textContent = state.enrollPoseIndex < 3
+            ? `${POSE_LABELS[state.enrollPoseIndex]} — ${message}`
+            : 'Semua 3 pose selesai! Klik "Simpan Face ID ke Database".';
+          const oval = $('#enroll-face-oval');
+          oval.classList.toggle('ok', ready);
+          oval.classList.toggle('warn', !ready);
+          $('#btn-capture-pose').disabled = !ready || state.enrollPoseIndex >= 3;
+        }
+      });
+    } catch (err) {
+      toast(`Kamera tidak dapat dibuka: ${err.message}`, 'error');
+      $('#enroll-status').textContent = err.message;
+    }
+  }
+
+  function updateEnrollPoseUI() {
+    $$('#enroll-pose-list .pose-item').forEach((el, idx) => {
+      const done = Boolean(state.enrollDescriptors[idx]);
+      el.classList.toggle('done', done);
+      el.classList.toggle('active', !done && idx === state.enrollPoseIndex);
+      el.querySelector('.pose-status').textContent = done ? 'Terekam ✓' : (idx === state.enrollPoseIndex ? 'Aktif' : 'Menunggu');
+    });
+
+    const completed = state.enrollDescriptors.filter(Boolean).length;
+    const btnCapture = $('#btn-capture-pose');
+    if (completed < 3) {
+      btnCapture.textContent = `Ambil Sampel Pose ${state.enrollPoseIndex + 1} / 3`;
+    } else {
+      btnCapture.textContent = '3 Pose Lengkap ✓';
+      btnCapture.disabled = true;
+    }
+    $('#btn-save-enrollment').disabled = completed < 3;
+  }
+
+  function stopEnrollCamera() {
+    if (state.faceEnrollController) {
+      state.faceEnrollController.stop();
+      state.faceEnrollController = null;
+    }
+  }
+
+  /* ==========================================================================
+   * SETTINGS FORM
+   * ========================================================================== */
+  function fillSettingsForm() {
+    const s = state.settings;
+    $('#cfg-gas-url').value = API.getGasUrl();
+    $('#set-face-threshold').value = s.face_threshold || '0.45';
+    $('#set-require-liveness').value = String(s.require_liveness || 'true');
+    $('#set-pemda').value = s.pemerintah_daerah || '';
+    $('#set-instansi').value = s.nama_instansi || '';
+    $('#set-alamat').value = s.alamat_instansi || '';
+    $('#set-telepon').value = s.telepon_instansi || '';
+    $('#set-motto').value = s.motto || '';
+    $('#set-pimpinan-jabatan').value = s.jabatan_pimpinan || '';
+    $('#set-pimpinan-nama').value = s.nama_pimpinan || '';
+    $('#set-pimpinan-nip').value = s.nip_pimpinan || '';
+    $('#set-shifts').value = getShiftList().join('\n');
+    updateConnectionIndicators();
+  }
+
+  /* ==========================================================================
+   * CSV IMPORT HELPER FOR JADWAL PIKET
+   * ========================================================================== */
+  function parseCSVText(text) {
+    const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim());
+    if (lines.length < 2) return [];
+    const delimiter = lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',';
+    const splitLine = (line) => {
+      const out = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (ch === delimiter && !inQuotes) {
+          out.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      out.push(cur.trim());
+      return out;
+    };
+
+    const headers = splitLine(lines[0]).map((h) => h.toLowerCase().replace(/[^a-z0-9]/g, ''));
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cols = splitLine(lines[i]);
+      if (cols.every((c) => !c)) continue;
+      const getCol = (...keys) => {
+        for (const k of keys) {
+          const idx = headers.findIndex((h) => h.includes(k));
+          if (idx >= 0 && cols[idx] !== undefined) return cols[idx];
+        }
+        return '';
+      };
+      const tanggal = getCol('tanggal', 'tgl', 'date');
+      const petugas = getCol('petugas', 'nama');
+      if (!tanggal || !petugas) continue;
+      rows.push({
+        tanggal,
+        hari: getCol('hari') || CFG.getDayNameId(tanggal),
+        shift: getCol('shift', 'sesi', 'jam') || 'Piket Harian (08:00 - 16:00)',
+        regu_kelompok: getCol('regu', 'kelompok', 'tim') || 'Regu A',
+        petugas_nama: petugas,
+        jabatan_unit: getCol('jabatan', 'unit', 'bidang') || '-',
+        penanggung_jawab: getCol('penanggung', 'pj') || '-',
+        status_tugas: getCol('status') || 'Terjadwal',
+        keterangan: getCol('ket', 'catatan', 'pos') || ''
+      });
+    }
+    return rows;
+  }
+
+  /* ==========================================================================
+   * EVENT BINDINGS
+   * ========================================================================== */
+  function bindEvents() {
+    // Auth tabs
+    $$('.auth-tab').forEach((btn) => {
+      btn.addEventListener('click', () => switchAuthTab(btn.dataset.authTab));
+    });
+
+    // Face Login buttons
+    $('#btn-start-face-login').addEventListener('click', startFaceLogin);
+    $('#btn-stop-face-login').addEventListener('click', stopFaceLogin);
+
+    // Quick Connect Spreadsheet modal on Auth screen
+    $('#btn-open-quick-db').addEventListener('click', () => {
+      $('#quick-gas-url').value = API.getGasUrl();
+      openModal('modal-quick-db');
+    });
+    $('#btn-quick-db-demo').addEventListener('click', () => {
+      API.setGasUrl('');
+      API.setSession(null);
+      closeModal('modal-quick-db');
+      toast('Beralih ke Mode Demo Lokal.', 'info');
+      initBootstrap();
+    });
+    $('#form-quick-db').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = $('#quick-gas-url').value.trim();
+      API.setGasUrl(url);
+      API.setSession(null);
+      closeModal('modal-quick-db');
+      toast(url ? 'Menghubungkan ke Google Spreadsheet...' : 'Beralih ke Mode Demo Lokal.', 'info');
+      await initBootstrap();
+    });
+
+    // Password Login
+    $('#form-login-password').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = $('#btn-submit-password');
+      btn.disabled = true;
+      try {
+        const res = await API.call('login_password', {
+          username: $('#login-username').value.trim(),
+          password: $('#login-password').value
+        });
+        if (!res.ok) {
+          toast(res.error || 'Login gagal.', 'error');
+        } else {
+          API.setSession({ token: res.token, user: res.user });
+          toast(`Selamat datang, ${res.user.nama_lengkap} (${res.user.role})`, 'success');
+          $('#form-login-password').reset();
+          await enterApp();
+        }
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Demo Role Shortcuts
+    $$('[data-demo-user]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const res = await API.call('login_password', { username: btn.dataset.demoUser, password: '', isDemoShortcut: true });
+        if (res.ok) {
+          API.setSession({ token: res.token, user: res.user });
+          toast(`Masuk Demo sebagai ${res.user.nama_lengkap} (${res.user.role})`, 'success');
+          await enterApp();
+        }
+      });
+    });
+
+    // First Admin Setup (Online new spreadsheet)
+    $('#form-setup-admin').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await API.call('setup_first_admin', {
+          nama_lengkap: $('#setup-nama').value.trim(),
+          nip: $('#setup-nip').value.trim(),
+          username: $('#setup-username').value.trim(),
+          password: $('#setup-password').value,
+          jabatan: $('#setup-jabatan').value.trim()
+        });
+        if (!res.ok) return toast(res.error, 'error');
+        API.setSession({ token: res.token, user: res.user });
+        toast('Admin pertama berhasil diaktifkan! Silakan daftarkan Face ID Anda.', 'success');
+        await enterApp();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+
+    // Sidebar Navigation
+    $$('.nav-item').forEach((btn) => {
+      btn.addEventListener('click', () => navigateTo(btn.dataset.view));
+    });
+    $$('[data-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => navigateTo(btn.dataset.jump));
+    });
+    $('#btn-open-sidebar').addEventListener('click', () => {
+      $('#sidebar').classList.add('open');
+      $('#sidebar-backdrop').classList.add('show');
+    });
+    const closeSidebar = () => {
+      $('#sidebar').classList.remove('open');
+      $('#sidebar-backdrop').classList.remove('show');
+    };
+    $('#btn-close-sidebar').addEventListener('click', closeSidebar);
+    $('#sidebar-backdrop').addEventListener('click', closeSidebar);
+
+    // Logout & Sync
+    $('#btn-logout').addEventListener('click', () => {
+      API.setSession(null);
+      state.user = null;
+      toast('Anda telah keluar dari SIPIKET.', 'info');
+      showAuthScreen();
+    });
+    $('#btn-sync-now').addEventListener('click', async () => {
+      toast('Menyinkronkan data...', 'info');
+      await enterApp();
+      toast('Data berhasil diperbarui.', 'success');
+    });
+
+    // Self Face Enrollment shortcuts
+    $('#btn-my-face-enroll').addEventListener('click', () => openFaceEnrollModal(state.user));
+    $('#btn-banner-enroll').addEventListener('click', () => openFaceEnrollModal(state.user));
+
+    // Close modal buttons
+    $$('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const modal = btn.closest('.modal');
+        if (modal) modal.hidden = true;
+      });
+    });
+    $('#btn-close-enroll').addEventListener('click', () => {
+      stopEnrollCamera();
+      closeModal('modal-face-enroll');
+    });
+
+    // Dashboard Quick Actions
+    $('#qa-add-piket').addEventListener('click', () => openPiketForm());
+    $('#qa-add-tamu').addEventListener('click', () => openTamuForm());
+    $('#qa-print-today').addEventListener('click', () => {
+      const ds = REP.buildReportDataset({
+        moduleType: 'gabungan',
+        period: 'harian',
+        singleDate: CFG.todayStr(),
+        data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal }
+      });
+      REP.printOfficialReport(ds, state.settings, state.user);
+    });
+
+    // === BUKU PIKET ===
+    $('#btn-add-piket').addEventListener('click', () => openPiketForm());
+    ['piket-search', 'piket-date-from', 'piket-date-to', 'piket-filter-kategori', 'piket-filter-status'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', renderPiketTable);
+      document.getElementById(id).addEventListener('change', renderPiketTable);
+    });
+
+    $('#form-piket').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = $('#piket-id').value;
+      const payload = {
+        id,
+        tanggal: $('#piket-tanggal').value,
+        waktu: $('#piket-waktu').value,
+        shift: $('#piket-shift').value,
+        kategori: $('#piket-kategori').value,
+        prioritas: $('#piket-prioritas').value,
+        status: $('#piket-status').value,
+        lokasi: $('#piket-lokasi').value.trim(),
+        unit_bidang: $('#piket-unit').value.trim(),
+        uraian_kejadian: $('#piket-uraian').value.trim(),
+        tindak_lanjut: $('#piket-tindak-lanjut').value.trim()
+      };
+      const res = await API.call(id ? 'update_piket' : 'create_piket', payload);
+      if (!res.ok) return toast(res.error, 'error');
+      closeModal('modal-piket');
+      toast(id ? 'Catatan Buku Piket diperbarui.' : 'Kejadian baru berhasil dicatat ke Buku Piket.', 'success');
+      await enterApp();
+    });
+
+    $('#form-verify-piket').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await API.call('verify_piket', {
+        id: $('#verify-piket-id').value,
+        status: $('#verify-status').value,
+        catatan_pj: $('#verify-catatan').value.trim()
+      });
+      if (!res.ok) return toast(res.error, 'error');
+      closeModal('modal-verify-piket');
+      toast('Verifikasi Penanggung Jawab berhasil disimpan.', 'success');
+      await enterApp();
+    });
+
+    // === BUKU TAMU ===
+    $('#btn-add-tamu').addEventListener('click', () => openTamuForm());
+    ['tamu-search', 'tamu-date-from', 'tamu-date-to', 'tamu-filter-status'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', renderTamuTable);
+      document.getElementById(id).addEventListener('change', renderTamuTable);
+    });
+
+    $('#form-tamu').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = $('#tamu-id').value;
+      const jamKeluar = $('#tamu-jam-keluar').value;
+      const payload = {
+        id,
+        tanggal: $('#tamu-tanggal').value,
+        jam_masuk: $('#tamu-jam-masuk').value,
+        jam_keluar: jamKeluar,
+        nama_tamu: $('#tamu-nama').value.trim(),
+        instansi_asal: $('#tamu-instansi').value.trim(),
+        no_hp: $('#tamu-hp').value.trim(),
+        nik_identitas: $('#tamu-nik').value.trim(),
+        jumlah_orang: Number($('#tamu-jumlah').value || 1),
+        tujuan_bidang: $('#tamu-tujuan').value,
+        bertemu_dengan: $('#tamu-bertemu').value.trim(),
+        keperluan: $('#tamu-keperluan').value.trim(),
+        catatan: $('#tamu-catatan').value.trim(),
+        status: jamKeluar ? 'Selesai' : 'Berkunjung'
+      };
+      const res = await API.call(id ? 'update_tamu' : 'create_tamu', payload);
+      if (!res.ok) return toast(res.error, 'error');
+      closeModal('modal-tamu');
+      toast(id ? 'Data Buku Tamu diperbarui.' : 'Kunjungan tamu berhasil dicatat.', 'success');
+      await enterApp();
+    });
+
+    // === JADWAL PIKET ===
+    $('#btn-add-jadwal').addEventListener('click', () => openJadwalForm());
+    ['jadwal-filter-month', 'jadwal-search', 'jadwal-only-mine'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', renderJadwalTable);
+      document.getElementById(id).addEventListener('change', renderJadwalTable);
+    });
+    $('#jadwal-petugas-select').addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions[0];
+      if (opt && opt.value) {
+        $('#jadwal-petugas-nama').value = opt.dataset.nama || '';
+        if (opt.dataset.unit) $('#jadwal-jabatan').value = opt.dataset.unit;
+      }
+    });
+    $('#form-jadwal').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = $('#jadwal-id').value;
+      const tgl = $('#jadwal-tanggal').value;
+      const payload = {
+        id,
+        tanggal: tgl,
+        hari: CFG.getDayNameId(tgl),
+        shift: $('#jadwal-shift').value,
+        regu_kelompok: $('#jadwal-regu').value.trim() || 'Regu A',
+        petugas_id: $('#jadwal-petugas-select').value,
+        petugas_nama: $('#jadwal-petugas-nama').value.trim(),
+        jabatan_unit: $('#jadwal-jabatan').value.trim(),
+        penanggung_jawab: $('#jadwal-pj').value.trim(),
+        status_tugas: $('#jadwal-status').value,
+        keterangan: $('#jadwal-keterangan').value.trim()
+      };
+      const res = await API.call(id ? 'update_jadwal' : 'create_jadwal', payload);
+      if (!res.ok) return toast(res.error, 'error');
+      closeModal('modal-jadwal');
+      toast(id ? 'Jadwal piket diperbarui.' : 'Jadwal piket ditambahkan.', 'success');
+      await enterApp();
+    });
+
+    // Impor CSV Jadwal
+    $('#btn-import-jadwal-csv').addEventListener('click', () => {
+      state.pendingImportJadwal = [];
+      $('#input-jadwal-csv').value = '';
+      $('#import-jadwal-preview').textContent = '';
+      $('#btn-confirm-import-jadwal').disabled = true;
+      openModal('modal-import-jadwal');
+    });
+    $('#btn-download-jadwal-template').addEventListener('click', () => {
+      REP.downloadCSV(
+        'Template_Jadwal_Piket_SIPIKET.csv',
+        ['Tanggal', 'Hari', 'Shift', 'Regu', 'Petugas', 'Jabatan_Unit', 'Penanggung_Jawab', 'Status', 'Keterangan'],
+        [
+          [CFG.todayStr(), CFG.getDayNameId(CFG.todayStr()), 'Pagi (07:30 - 14:00)', 'Regu A', 'Nama Petugas 1', 'Seksi Pelayanan', 'Nama PJ', 'Terjadwal', 'Meja Utama'],
+          [CFG.todayStr(), CFG.getDayNameId(CFG.todayStr()), 'Siang (14:00 - 20:00)', 'Regu B', 'Nama Petugas 2', 'Seksi Trantibum', 'Nama PJ', 'Terjadwal', 'Pos Pelayanan']
+        ]
+      );
+    });
+    $('#input-jadwal-csv').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const parsed = parseCSVText(String(reader.result || ''));
+        state.pendingImportJadwal = parsed;
+        $('#import-jadwal-preview').textContent = parsed.length
+          ? `Siap mengimpor ${parsed.length} baris jadwal piket.`
+          : 'Tidak ditemukan baris valid. Pastikan kolom "Tanggal" (YYYY-MM-DD) dan "Petugas" tersedia.';
+        $('#btn-confirm-import-jadwal').disabled = parsed.length === 0;
+      };
+      reader.readAsText(file);
+    });
+    $('#btn-confirm-import-jadwal').addEventListener('click', async () => {
+      if (!state.pendingImportJadwal.length) return;
+      const res = await API.call('bulk_create_jadwal', { items: state.pendingImportJadwal });
+      if (!res.ok) return toast(res.error, 'error');
+      closeModal('modal-import-jadwal');
+      toast(`Berhasil mengimpor ${res.count} jadwal piket!`, 'success');
+      await enterApp();
+    });
+
+    // === LAPORAN ===
+    $('#rep-period').addEventListener('change', syncReportPeriodInputs);
+    ['rep-module', 'rep-date-single', 'rep-month', 'rep-date-from', 'rep-date-to'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', renderReportPreview);
+    });
+    $('#btn-report-print').addEventListener('click', () => {
+      REP.printOfficialReport(getCurrentReportDataset(), state.settings, state.user);
+    });
+    $('#btn-report-pdf-direct').addEventListener('click', () => {
+      REP.downloadDirectPDF(getCurrentReportDataset(), state.settings, state.user);
+      toast('Mengunduh file PDF laporan...', 'success');
+    });
+    $('#btn-report-csv').addEventListener('click', () => {
+      REP.exportDatasetCSV(getCurrentReportDataset());
+      toast('File CSV laporan berhasil diunduh.', 'success');
+    });
+
+    // === PENGGUNA & FACE ID ===
+    $('#btn-add-user').addEventListener('click', () => openUserForm());
+    $('#form-user').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = $('#user-id').value;
+      const res = await API.call('save_user', {
+        id,
+        nama_lengkap: $('#user-nama').value.trim(),
+        username: $('#user-username').value.trim(),
+        role: $('#user-role').value,
+        aktif: $('#user-aktif').value,
+        nip: $('#user-nip').value.trim(),
+        jabatan: $('#user-jabatan').value.trim(),
+        unit_bidang: $('#user-unit').value.trim(),
+        password: $('#user-password').value
+      });
+      if (!res.ok) return toast(res.error, 'error');
+      closeModal('modal-user');
+      toast(id ? 'Data pengguna diperbarui.' : 'Pengguna baru berhasil ditambahkan. Lanjutkan daftar Face ID!', 'success');
+      await enterApp();
+    });
+
+    // Face Enrollment Modal controls
+    $('#btn-capture-pose').addEventListener('click', () => {
+      if (!state.faceEnrollController || state.enrollPoseIndex >= 3) return;
+      const vec = state.faceEnrollController.captureCurrentDescriptor();
+      if (!vec) return toast('Wajah belum terdeteksi dengan jelas. Coba lagi.', 'error');
+      state.enrollDescriptors[state.enrollPoseIndex] = vec;
+      state.enrollPoseIndex++;
+      updateEnrollPoseUI();
+      toast(`Sampel Pose ${state.enrollPoseIndex} berhasil direkam!`, 'success');
+    });
+    $('#btn-reset-poses').addEventListener('click', () => {
+      state.enrollDescriptors = [null, null, null];
+      state.enrollPoseIndex = 0;
+      updateEnrollPoseUI();
+    });
+    $('#btn-save-enrollment').addEventListener('click', async () => {
+      const valid = state.enrollDescriptors.filter(Boolean);
+      if (valid.length < 3 || !state.enrollTargetUser) return;
+      const btn = $('#btn-save-enrollment');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan ke Database...';
+      try {
+        const res = await API.call('enroll_face', {
+          user_id: state.enrollTargetUser.id,
+          descriptors: valid
+        });
+        if (!res.ok) {
+          toast(res.error, 'error');
+        } else {
+          toast(`Face ID (${valid.length} pose) untuk ${state.enrollTargetUser.nama_lengkap} berhasil disimpan!`, 'success');
+          stopEnrollCamera();
+          closeModal('modal-face-enroll');
+          await enterApp();
+        }
+      } finally {
+        btn.textContent = 'Simpan Face ID ke Database';
+        btn.disabled = false;
+      }
+    });
+
+    // === LOGS EXPORT ===
+    $('#btn-export-logs-csv').addEventListener('click', () => {
+      REP.downloadCSV(
+        `SIPIKET_Audit_Log_${CFG.todayStr()}.csv`,
+        ['ID', 'Timestamp', 'Pengguna', 'Role', 'Aksi', 'Modul', 'Detail', 'Metode Auth'],
+        state.logs.map((l) => [l.id, l.timestamp, l.user_nama, l.role, l.aksi, l.modul, l.detail, l.metode_auth])
+      );
+      toast('Audit Log CSV diunduh.', 'success');
+    });
+
+    // === SETTINGS ===
+    $('#form-db-config').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const url = $('#cfg-gas-url').value.trim();
+      API.setGasUrl(url);
+      API.setSession(null);
+      toast(url ? 'URL Google Apps Script disimpan. Silakan login ke database baru.' : 'Kembali ke Mode Demo Lokal.', 'success');
+      await initBootstrap();
+    });
+    $('#btn-reset-demo').addEventListener('click', async () => {
+      if (!confirm('Reset seluruh data Mode Demo Lokal ke data contoh awal?')) return;
+      API.resetDemoDb();
+      toast('Data demo berhasil direset.', 'success');
+      await enterApp();
+    });
+    $('#form-app-settings').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const shifts = $('#set-shifts').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+      const payload = {
+        face_threshold: $('#set-face-threshold').value,
+        require_liveness: $('#set-require-liveness').value,
+        pemerintah_daerah: $('#set-pemda').value.trim(),
+        nama_instansi: $('#set-instansi').value.trim(),
+        alamat_instansi: $('#set-alamat').value.trim(),
+        telepon_instansi: $('#set-telepon').value.trim(),
+        motto: $('#set-motto').value.trim(),
+        jabatan_pimpinan: $('#set-pimpinan-jabatan').value.trim(),
+        nama_pimpinan: $('#set-pimpinan-nama').value.trim(),
+        nip_pimpinan: $('#set-pimpinan-nip').value.trim(),
+        shift_list_json: JSON.stringify(shifts.length ? shifts : getShiftList())
+      };
+      const res = await API.call('save_settings', payload);
+      if (!res.ok) return toast(res.error, 'error');
+      state.settings = { ...state.settings, ...res.settings };
+      applyBranding();
+      populateStaticSelects();
+      toast('Pengaturan instansi & Face ID berhasil disimpan.', 'success');
+    });
+
+    // === DELEGATED TABLE / LIST BUTTONS ===
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+
+      if (btn.dataset.editPiket) {
+        const item = state.piket.find((x) => x.id === btn.dataset.editPiket);
+        if (item) openPiketForm(item);
+      } else if (btn.dataset.verifyPiket) {
+        const item = state.piket.find((x) => x.id === btn.dataset.verifyPiket);
+        if (item) {
+          $('#verify-piket-id').value = item.id;
+          $('#verify-piket-summary').innerHTML = `<div><strong>${REP.escHtml(item.kategori)}</strong> (${REP.escHtml(item.tanggal)} ${REP.escHtml(item.waktu)})<br/>${REP.escHtml(item.uraian_kejadian)}</div>`;
+          $('#verify-status').value = 'Terverifikasi';
+          $('#verify-catatan').value = item.catatan_pj || '';
+          openModal('modal-verify-piket');
+        }
+      } else if (btn.dataset.delPiket) {
+        if (!confirm('Hapus catatan kejadian Buku Piket ini?')) return;
+        const res = await API.call('delete_piket', { id: btn.dataset.delPiket });
+        if (!res.ok) return toast(res.error, 'error');
+        toast('Catatan Buku Piket dihapus.', 'success');
+        await enterApp();
+      } else if (btn.dataset.checkoutTamu) {
+        const res = await API.call('checkout_tamu', { id: btn.dataset.checkoutTamu, jam_keluar: currentTimeHHMM() });
+        if (!res.ok) return toast(res.error, 'error');
+        toast('Tamu berhasil di-check-out.', 'success');
+        await enterApp();
+      } else if (btn.dataset.editTamu) {
+        const item = state.tamu.find((x) => x.id === btn.dataset.editTamu);
+        if (item) openTamuForm(item);
+      } else if (btn.dataset.delTamu) {
+        if (!confirm('Hapus data tamu ini?')) return;
+        const res = await API.call('delete_tamu', { id: btn.dataset.delTamu });
+        if (!res.ok) return toast(res.error, 'error');
+        toast('Data Buku Tamu dihapus.', 'success');
+        await enterApp();
+      } else if (btn.dataset.editJadwal) {
+        const item = state.jadwal.find((x) => x.id === btn.dataset.editJadwal);
+        if (item) openJadwalForm(item);
+      } else if (btn.dataset.delJadwal) {
+        if (!confirm('Hapus entri jadwal piket ini?')) return;
+        const res = await API.call('delete_jadwal', { id: btn.dataset.delJadwal });
+        if (!res.ok) return toast(res.error, 'error');
+        toast('Jadwal piket dihapus.', 'success');
+        await enterApp();
+      } else if (btn.dataset.enrollUser) {
+        const u = state.users.find((x) => x.id === btn.dataset.enrollUser);
+        if (u) openFaceEnrollModal(u);
+      } else if (btn.dataset.editUser) {
+        const u = state.users.find((x) => x.id === btn.dataset.editUser);
+        if (u) openUserForm(u);
+      } else if (btn.dataset.delUser) {
+        if (!confirm('Hapus pengguna ini secara permanen?')) return;
+        const res = await API.call('delete_user', { id: btn.dataset.delUser });
+        if (!res.ok) return toast(res.error, 'error');
+        toast('Pengguna dihapus.', 'success');
+        await enterApp();
+      }
+    });
+  }
+
+  /* ==========================================================================
+   * FORM OPENERS
+   * ========================================================================== */
+  function openPiketForm(item = null) {
+    $('#form-piket').reset();
+    $('#modal-piket-title').textContent = item ? 'Edit Catatan Buku Piket' : 'Catat Kejadian Buku Piket';
+    $('#piket-id').value = item ? item.id : '';
+    $('#piket-tanggal').value = item ? item.tanggal : CFG.todayStr();
+    $('#piket-waktu').value = item ? item.waktu : currentTimeHHMM();
+    $('#piket-shift').value = item ? item.shift : getShiftList()[0];
+    $('#piket-kategori').value = item ? item.kategori : CFG.KATEGORI_PIKET[0];
+    $('#piket-prioritas').value = item ? item.prioritas : 'Sedang';
+    $('#piket-status').value = item ? (item.status === 'Terverifikasi' ? 'Selesai' : item.status) : 'Dilaporkan';
+    $('#piket-lokasi').value = item ? item.lokasi : '';
+    $('#piket-unit').value = item ? item.unit_bidang : (state.user ? state.user.unit_bidang : '');
+    $('#piket-uraian').value = item ? item.uraian_kejadian : '';
+    $('#piket-tindak-lanjut').value = item ? item.tindak_lanjut : '';
+    openModal('modal-piket');
+  }
+
+  function openTamuForm(item = null) {
+    $('#form-tamu').reset();
+    $('#modal-tamu-title').textContent = item ? 'Edit Data Buku Tamu' : 'Catat Tamu Masuk';
+    $('#tamu-id').value = item ? item.id : '';
+    $('#tamu-tanggal').value = item ? item.tanggal : CFG.todayStr();
+    $('#tamu-jam-masuk').value = item ? item.jam_masuk : currentTimeHHMM();
+    $('#tamu-jam-keluar').value = item ? (item.jam_keluar || '') : '';
+    $('#tamu-nama').value = item ? item.nama_tamu : '';
+    $('#tamu-instansi').value = item ? item.instansi_asal : '';
+    $('#tamu-hp').value = item ? (item.no_hp || '') : '';
+    $('#tamu-nik').value = item ? (item.nik_identitas || '') : '';
+    $('#tamu-jumlah').value = item ? Number(item.jumlah_orang || 1) : 1;
+    $('#tamu-tujuan').value = item ? item.tujuan_bidang : CFG.UNIT_BIDANG[0];
+    $('#tamu-bertemu').value = item ? (item.bertemu_dengan || '') : '';
+    $('#tamu-keperluan').value = item ? item.keperluan : '';
+    $('#tamu-catatan').value = item ? (item.catatan || '') : '';
+    openModal('modal-tamu');
+  }
+
+  function openJadwalForm(item = null) {
+    $('#form-jadwal').reset();
+    $('#modal-jadwal-title').textContent = item ? 'Edit Jadwal Piket' : 'Tambah Jadwal Piket';
+    $('#jadwal-id').value = item ? item.id : '';
+    $('#jadwal-tanggal').value = item ? item.tanggal : CFG.todayStr();
+    $('#jadwal-shift').value = item ? item.shift : getShiftList()[0];
+    $('#jadwal-regu').value = item ? item.regu_kelompok : 'Regu A';
+    $('#jadwal-petugas-select').value = item ? (item.petugas_id || '') : '';
+    $('#jadwal-petugas-nama').value = item ? item.petugas_nama : '';
+    $('#jadwal-jabatan').value = item ? (item.jabatan_unit || '') : '';
+    $('#jadwal-pj').value = item ? (item.penanggung_jawab || '') : '';
+    $('#jadwal-status').value = item ? item.status_tugas : 'Terjadwal';
+    $('#jadwal-keterangan').value = item ? (item.keterangan || '') : '';
+    openModal('modal-jadwal');
+  }
+
+  function openUserForm(u = null) {
+    $('#form-user').reset();
+    $('#modal-user-title').textContent = u ? 'Edit Pengguna' : 'Tambah Pengguna Baru';
+    $('#user-id').value = u ? u.id : '';
+    $('#user-nama').value = u ? u.nama_lengkap : '';
+    $('#user-username').value = u ? u.username : '';
+    $('#user-role').value = u ? u.role : 'Petugas';
+    $('#user-aktif').value = u ? (u.aktif || 'YA') : 'YA';
+    $('#user-nip').value = u ? (u.nip || '') : '';
+    $('#user-jabatan').value = u ? (u.jabatan || '') : '';
+    $('#user-unit').value = u ? (u.unit_bidang || '') : '';
+    $('#user-password').required = !u;
+    $('#user-password-hint').textContent = u ? '(kosongkan jika tidak diubah)' : '(wajib, min. 6 karakter)';
+    openModal('modal-user');
+  }
+
+  /* ==========================================================================
+   * INIT
+   * ========================================================================== */
+  document.addEventListener('DOMContentLoaded', () => {
+    bindEvents();
+    updateClock();
+    setInterval(updateClock, 1000);
+    initBootstrap();
+
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  });
+})();

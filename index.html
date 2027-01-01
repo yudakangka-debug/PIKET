@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f5156" />
+  <meta name="description" content="SIPIKET Kecamatan Cikancung — Aplikasi Buku Piket Kejadian, Buku Tamu & Jadwal Piket dengan Login Face Recognition dan Database Google Spreadsheet." />
+  <title>SIPIKET — Kecamatan Cikancung | Buku Piket, Buku Tamu & Jadwal Piket</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- ===================================================================== -->
+  <!-- AUTH / LOGIN PORTAL (FACE RECOGNITION + PASSWORD + FIRST ADMIN SETUP) -->
+  <!-- ===================================================================== -->
+  <section id="auth-screen" class="auth-screen">
+    <div class="auth-shell">
+      <!-- Brand / Info Side -->
+      <aside class="auth-hero">
+        <div class="auth-hero-top">
+          <div class="brand-emblem">
+            <img src="assets/icon.svg" alt="Logo SIPIKET" width="52" height="52" />
+            <div>
+              <span class="brand-eyebrow" id="auth-pemda">PEMERINTAH KABUPATEN BANDUNG</span>
+              <h1 class="brand-title">SIPIKET</h1>
+              <span class="brand-sub" id="auth-instansi">KECAMATAN CIKANCUNG</span>
+            </div>
+          </div>
+          <p class="auth-desc">
+            Sistem Informasi Terpadu <strong>Buku Piket Kejadian</strong>, <strong>Buku Tamu</strong>, dan <strong>Jadwal Piket</strong> berbasis Database Google Spreadsheet &amp; Autentikasi Wajah Akurat.
+          </p>
+        </div>
+
+        <div class="auth-features">
+          <div class="auth-feature-item">
+            <span class="feature-dot"></span>
+            <div>
+              <strong>Login Face Recognition 128-D + Liveness</strong>
+              <p>Deteksi 68 titik wajah &amp; kedipan mata dengan pembedaan peran otomatis (Admin, Penanggung Jawab, Petugas).</p>
+            </div>
+          </div>
+          <div class="auth-feature-item">
+            <span class="feature-dot"></span>
+            <div>
+              <strong>Database Real-Time Google Spreadsheet</strong>
+              <p>Seluruh catatan kejadian, tamu, jadwal, dan log audit tersimpan rapi langsung di Google Sheet instansi.</p>
+            </div>
+          </div>
+          <div class="auth-feature-item">
+            <span class="feature-dot"></span>
+            <div>
+              <strong>Rekap Laporan PDF &amp; CSV Resmi</strong>
+              <p>Cetak laporan harian &amp; bulanan berkop surat Kecamatan Cikancung lengkap dengan blok tanda tangan.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-conn-card">
+          <div class="conn-status-row">
+            <span id="auth-conn-dot" class="status-dot status-demo"></span>
+            <div>
+              <div id="auth-conn-label" class="conn-label">Mode Demo Lokal</div>
+              <div id="auth-conn-sub" class="conn-sub">Hubungkan URL Apps Script agar tersimpan ke Google Spreadsheet</div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-outline-light btn-sm" id="btn-open-quick-db">
+            Sambungkan Spreadsheet
+          </button>
+        </div>
+      </aside>
+
+      <!-- Login Interaction Side -->
+      <main class="auth-panel">
+        <div class="auth-panel-header">
+          <h2 id="auth-heading">Masuk ke Aplikasi SIPIKET</h2>
+          <p id="auth-subheading">Gunakan pemindaian wajah biometrik atau kredensial akun Anda.</p>
+        </div>
+
+        <!-- Tabs -->
+        <div class="auth-tabs" id="auth-tabs">
+          <button type="button" class="auth-tab active" data-auth-tab="face">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2m8-16h2a2 2 0 0 1 2 2v2m-4 14h2a2 2 0 0 0 2-2v-2"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/><path d="M9.5 15a3.5 3.5 0 0 0 5 0"/></svg>
+            Face Recognition
+          </button>
+          <button type="button" class="auth-tab" data-auth-tab="password">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Username &amp; Password
+          </button>
+        </div>
+
+        <!-- TAB 1: FACE RECOGNITION LOGIN -->
+        <div id="tab-face" class="auth-tab-content active">
+          <div class="face-stage">
+            <video id="login-face-video" autoplay muted playsinline></video>
+            <canvas id="login-face-canvas" class="face-overlay"></canvas>
+            <div class="face-guide-oval" id="login-face-oval"></div>
+            <div class="face-hud-top">
+              <span class="face-pill" id="login-model-badge">AI Wajah: Siap dimuat</span>
+              <span class="face-pill face-pill-dark" id="login-liveness-badge">Liveness: Menunggu</span>
+            </div>
+            <div class="face-hud-bottom" id="login-face-status">
+              Klik "Mulai Pindai Wajah" untuk membuka kamera &amp; verifikasi biometrik.
+            </div>
+          </div>
+
+          <div class="face-controls">
+            <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-start-face-login">
+              Mulai Pindai Wajah
+            </button>
+            <div class="face-meta-row">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="chk-login-liveness" checked />
+                <span>Wajib Liveness (Kedipkan mata 1x anti-foto)</span>
+              </label>
+              <button type="button" class="btn-link" id="btn-stop-face-login" hidden>Matikan Kamera</button>
+            </div>
+          </div>
+
+          <div id="face-empty-notice" class="info-banner info-amber" hidden>
+            <strong>Belum ada profil wajah terdaftar.</strong> Masuk dulu melalui tab <em>Username &amp; Password</em> (atau akun Demo di bawah), lalu daftarkan wajah Anda di menu <strong>Pengguna &amp; Face ID</strong>.
+          </div>
+        </div>
+
+        <!-- TAB 2: PASSWORD FALLBACK LOGIN -->
+        <div id="tab-password" class="auth-tab-content">
+          <form id="form-login-password" class="form-stack">
+            <div class="form-group">
+              <label for="login-username">Username</label>
+              <input type="text" id="login-username" required autocomplete="username" placeholder="Masukkan username Anda" />
+            </div>
+            <div class="form-group">
+              <label for="login-password">Password</label>
+              <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan password" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-password">
+              Masuk dengan Akun
+            </button>
+          </form>
+
+          <!-- Demo Quick Access (hanya tampil saat Mode Demo Lokal) -->
+          <div id="demo-quick-login" class="demo-box">
+            <div class="demo-box-header">
+              <span class="badge badge-amber">Mode Demo Lokal</span>
+              <span>Coba langsung 3 peran atau uji pendaftaran Face ID Anda:</span>
+            </div>
+            <div class="demo-role-grid">
+              <button type="button" class="demo-role-btn" data-demo-user="admin">
+                <strong>Admin</strong>
+                <small>Akses penuh + Daftar Wajah</small>
+              </button>
+              <button type="button" class="demo-role-btn" data-demo-user="pj_piket">
+                <strong>Penanggung Jawab</strong>
+                <small>Verifikasi &amp; Jadwal Piket</small>
+              </button>
+              <button type="button" class="demo-role-btn" data-demo-user="petugas1">
+                <strong>Petugas Piket</strong>
+                <small>Input Kejadian &amp; Tamu</small>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- FIRST ADMIN ACTIVATION (muncul otomatis bila Spreadsheet baru & belum ada Admin) -->
+        <div id="tab-setup-admin" class="auth-tab-content">
+          <div class="info-banner info-teal">
+            <strong>Spreadsheet Baru Terdeteksi!</strong> Buat akun <strong>Admin Pertama</strong> untuk mengamankan database SIPIKET Anda. Setelah masuk, Anda dapat langsung mendaftarkan Face ID.
+          </div>
+          <form id="form-setup-admin" class="form-stack">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="setup-nama">Nama Lengkap Admin *</label>
+                <input type="text" id="setup-nama" required placeholder="Contoh: Yudha Pratama" />
+              </div>
+              <div class="form-group">
+                <label for="setup-nip">NIP (Opsional)</label>
+                <input type="text" id="setup-nip" placeholder="1985xxxx..." />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="setup-username">Username Admin *</label>
+                <input type="text" id="setup-username" required placeholder="admin.cikancung" />
+              </div>
+              <div class="form-group">
+                <label for="setup-password">Password Kuat (min. 6 karakter) *</label>
+                <input type="password" id="setup-password" required minlength="6" placeholder="Minimal 6 karakter" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="setup-jabatan">Jabatan / Unit Bidang</label>
+              <input type="text" id="setup-jabatan" value="Administrator Sistem — Sekretariat Kecamatan" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-lg btn-block">
+              Aktifkan Akun Admin &amp; Masuk
+            </button>
+          </form>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- MAIN APPLICATION SHELL (AUTHENTICATED)                                -->
+  <!-- ===================================================================== -->
+  <div id="app-shell" class="app-shell" hidden>
+    <!-- Sidebar Backdrop (Mobile) -->
+    <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <img src="assets/icon.svg" alt="SIPIKET" width="38" height="38" />
+        <div class="sidebar-brand-text">
+          <strong>SIPIKET</strong>
+          <span id="sidebar-instansi">Kecamatan Cikancung</span>
+        </div>
+        <button type="button" class="icon-btn mobile-only" id="btn-close-sidebar" aria-label="Tutup menu">&times;</button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-section-label">Menu Utama</div>
+        <button type="button" class="nav-item active" data-view="dashboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-view="piket">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>Buku Piket</span>
+          <span class="nav-badge" id="badge-pending-piket" hidden>0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="tamu">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Buku Tamu</span>
+          <span class="nav-badge nav-badge-teal" id="badge-active-tamu" hidden>0</span>
+        </button>
+        <button type="button" class="nav-item" data-view="jadwal">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          <span>Jadwal Piket</span>
+        </button>
+        <button type="button" class="nav-item" data-view="laporan">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span>Laporan &amp; Ekspor</span>
+        </button>
+
+        <div class="nav-section-label" id="nav-admin-label">Tata Kelola</div>
+        <button type="button" class="nav-item" data-view="users" data-roles="Admin,Penanggung Jawab">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V6a2 2 0 0 1 2-2h2M4 16v2a2 2 0 0 0 2 2h2m8-16h2a2 2 0 0 1 2 2v2m-4 14h2a2 2 0 0 0 2-2v-2"/><circle cx="12" cy="10" r="3"/><path d="M7 18a5 5 0 0 1 10 0"/></svg>
+          <span>Pengguna &amp; Face ID</span>
+        </button>
+        <button type="button" class="nav-item" data-view="logs" data-roles="Admin,Penanggung Jawab">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>Audit Log</span>
+        </button>
+        <button type="button" class="nav-item" data-view="settings" data-roles="Admin">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Pengaturan &amp; Sheet</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-chip">
+          <div class="user-avatar" id="sidebar-avatar">A</div>
+          <div class="user-meta">
+            <strong id="sidebar-user-name">Pengguna</strong>
+            <span id="sidebar-user-role" class="role-pill">Role</span>
+          </div>
+        </div>
+        <div class="sidebar-footer-actions">
+          <button type="button" class="btn btn-outline-light btn-xs" id="btn-my-face-enroll">Face ID Saya</button>
+          <button type="button" class="btn btn-danger-soft btn-xs" id="btn-logout">Keluar</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="main-wrapper">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-only" id="btn-open-sidebar" aria-label="Buka menu">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 id="page-title" class="page-title">Dashboard</h1>
+            <p id="page-subtitle" class="page-subtitle">Ringkasan operasional piket harian</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="live-clock" id="live-clock">--:-- WIB</div>
+          <div class="db-pill" id="topbar-db-pill" title="Status koneksi database">
+            <span class="status-dot status-demo" id="topbar-db-dot"></span>
+            <span id="topbar-db-text">Demo Lokal</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-sync-now" title="Muat ulang data dari database">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            <span>Sinkron</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Views Container -->
+      <main class="content-area">
+        <!-- =============================================================== -->
+        <!-- VIEW 1: DASHBOARD                                               -->
+        <!-- =============================================================== -->
+        <section id="view-dashboard" class="view-section active">
+          <div id="banner-face-reminder" class="info-banner info-amber" hidden>
+            <div>
+              <strong>Face ID Anda belum terdaftar.</strong> Daftarkan 3 pose wajah Anda sekarang agar login berikutnya cukup pindai wajah!
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-banner-enroll">Daftarkan Wajah</button>
+          </div>
+
+          <!-- KPI Cards -->
+          <div class="kpi-grid">
+            <article class="kpi-card kpi-teal">
+              <div class="kpi-label">Kejadian Piket Hari Ini</div>
+              <div class="kpi-value" id="kpi-piket-today">0</div>
+              <div class="kpi-sub" id="kpi-piket-month">0 kejadian bulan ini</div>
+            </article>
+            <article class="kpi-card kpi-amber">
+              <div class="kpi-label">Menunggu Verifikasi PJ</div>
+              <div class="kpi-value" id="kpi-piket-pending">0</div>
+              <div class="kpi-sub">Laporan belum diverifikasi</div>
+            </article>
+            <article class="kpi-card kpi-blue">
+              <div class="kpi-label">Buku Tamu Hari Ini</div>
+              <div class="kpi-value" id="kpi-tamu-today">0</div>
+              <div class="kpi-sub" id="kpi-tamu-active">0 tamu sedang berkunjung</div>
+            </article>
+            <article class="kpi-card kpi-emerald">
+              <div class="kpi-label">Petugas Piket Hari Ini</div>
+              <div class="kpi-value" id="kpi-jadwal-today">0</div>
+              <div class="kpi-sub" id="kpi-jadwal-date">Jadwal aktif</div>
+            </article>
+          </div>
+
+          <!-- Quick Actions -->
+          <div class="quick-actions-bar">
+            <button type="button" class="btn btn-primary" id="qa-add-piket">+ Catat Kejadian Piket</button>
+            <button type="button" class="btn btn-secondary" id="qa-add-tamu">+ Catat Tamu Masuk</button>
+            <button type="button" class="btn btn-outline" id="qa-print-today">Cetak Rekap Hari Ini</button>
+          </div>
+
+          <!-- Dashboard 2-Column Grid -->
+          <div class="dash-grid">
+            <div class="card">
+              <div class="card-header">
+                <h3>Kejadian Piket Terbaru</h3>
+                <button type="button" class="btn-link" data-jump="piket">Lihat Semua &rarr;</button>
+              </div>
+              <div id="dash-recent-piket" class="list-stack"></div>
+            </div>
+
+            <div class="dash-right-col">
+              <div class="card">
+                <div class="card-header">
+                  <h3>Petugas Piket Hari Ini</h3>
+                  <button type="button" class="btn-link" data-jump="jadwal">Jadwal &rarr;</button>
+                </div>
+                <div id="dash-today-jadwal" class="list-stack"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h3>Tamu Sedang Berkunjung</h3>
+                  <button type="button" class="btn-link" data-jump="tamu">Buku Tamu &rarr;</button>
+                </div>
+                <div id="dash-active-tamu" class="list-stack"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 2: BUKU PIKET (CATATAN KEJADIAN)                           -->
+        <!-- =============================================================== -->
+        <section id="view-piket" class="view-section">
+          <div class="section-toolbar">
+            <div class="filter-group">
+              <input type="search" id="piket-search" placeholder="Cari uraian kejadian, lokasi, petugas..." />
+              <input type="date" id="piket-date-from" title="Dari tanggal" />
+              <input type="date" id="piket-date-to" title="Sampai tanggal" />
+              <select id="piket-filter-kategori">
+                <option value="">Semua Kategori</option>
+              </select>
+              <select id="piket-filter-status">
+                <option value="">Semua Status</option>
+                <option value="Dilaporkan">Dilaporkan</option>
+                <option value="Dalam Penanganan">Dalam Penanganan</option>
+                <option value="Selesai">Selesai</option>
+                <option value="Terverifikasi">Terverifikasi</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-add-piket">+ Catat Kejadian</button>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal &amp; Shift</th>
+                    <th>Kategori &amp; Prioritas</th>
+                    <th>Lokasi / Unit</th>
+                    <th>Uraian Kejadian &amp; Tindak Lanjut</th>
+                    <th>Petugas</th>
+                    <th>Status</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-piket"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 3: BUKU TAMU                                               -->
+        <!-- =============================================================== -->
+        <section id="view-tamu" class="view-section">
+          <div class="section-toolbar">
+            <div class="filter-group">
+              <input type="search" id="tamu-search" placeholder="Cari nama tamu, instansi, keperluan..." />
+              <input type="date" id="tamu-date-from" title="Dari tanggal" />
+              <input type="date" id="tamu-date-to" title="Sampai tanggal" />
+              <select id="tamu-filter-status">
+                <option value="">Semua Status</option>
+                <option value="Berkunjung">Sedang Berkunjung</option>
+                <option value="Selesai">Selesai</option>
+              </select>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-add-tamu">+ Catat Tamu Masuk</button>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal &amp; Jam</th>
+                    <th>Nama Tamu &amp; Instansi</th>
+                    <th>Kontak / Identitas</th>
+                    <th>Tujuan &amp; Bertemu</th>
+                    <th>Keperluan</th>
+                    <th>Status</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-tamu"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 4: JADWAL PIKET (FLEKSIBEL — SIAP FORMAT CUSTOM)           -->
+        <!-- =============================================================== -->
+        <section id="view-jadwal" class="view-section">
+          <div class="info-banner info-teal">
+            <div>
+              <strong>Modul Jadwal Piket Fleksibel:</strong> Format jadwal saat ini menggunakan struktur standar instansi dan mendukung <strong>Impor CSV massal</strong>. Saat Anda memberikan format jadwal khusus nanti, kolom &amp; template cetak dapat langsung disesuaikan tanpa mengubah data yang sudah ada.
+            </div>
+          </div>
+
+          <div class="section-toolbar">
+            <div class="filter-group">
+              <input type="month" id="jadwal-filter-month" title="Filter Bulan" />
+              <input type="search" id="jadwal-search" placeholder="Cari petugas, regu, shift..." />
+              <label class="checkbox-inline">
+                <input type="checkbox" id="jadwal-only-mine" />
+                <span>Jadwal Saya</span>
+              </label>
+            </div>
+            <div class="toolbar-actions" id="jadwal-manage-actions">
+              <button type="button" class="btn btn-outline" id="btn-import-jadwal-csv">Impor CSV</button>
+              <button type="button" class="btn btn-primary" id="btn-add-jadwal">+ Tambah Jadwal</button>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal / Hari</th>
+                    <th>Shift / Sesi</th>
+                    <th>Regu / Kelompok</th>
+                    <th>Petugas Piket</th>
+                    <th>Jabatan / Unit</th>
+                    <th>Penanggung Jawab</th>
+                    <th>Status &amp; Ket.</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-jadwal"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 5: LAPORAN & EKSPOR (PDF / CSV HARIAN & BULANAN)           -->
+        <!-- =============================================================== -->
+        <section id="view-laporan" class="view-section">
+          <div class="card">
+            <div class="card-header">
+              <h3>Generator Laporan Resmi (PDF &amp; CSV)</h3>
+              <span class="badge badge-teal">Rekap Harian, Mingguan &amp; Bulanan</span>
+            </div>
+            <div class="report-filters-grid">
+              <div class="form-group">
+                <label for="rep-module">Jenis Laporan</label>
+                <select id="rep-module">
+                  <option value="gabungan">Rekap Gabungan (Buku Piket + Tamu + Jadwal)</option>
+                  <option value="piket">Buku Piket (Catatan Kejadian)</option>
+                  <option value="tamu">Buku Tamu Instansi</option>
+                  <option value="jadwal">Jadwal Piket Petugas</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="rep-period">Periode Rekap</label>
+                <select id="rep-period">
+                  <option value="harian">Harian</option>
+                  <option value="bulanan" selected>Bulanan</option>
+                  <option value="mingguan">7 Hari Terakhir</option>
+                  <option value="custom">Rentang Tanggal Custom</option>
+                </select>
+              </div>
+              <div class="form-group" id="rep-date-single-wrap" hidden>
+                <label for="rep-date-single">Pilih Tanggal</label>
+                <input type="date" id="rep-date-single" />
+              </div>
+              <div class="form-group" id="rep-month-wrap">
+                <label for="rep-month">Pilih Bulan</label>
+                <input type="month" id="rep-month" />
+              </div>
+              <div class="form-group" id="rep-date-from-wrap" hidden>
+                <label for="rep-date-from">Dari Tanggal</label>
+                <input type="date" id="rep-date-from" />
+              </div>
+              <div class="form-group" id="rep-date-to-wrap" hidden>
+                <label for="rep-date-to">Sampai Tanggal</label>
+                <input type="date" id="rep-date-to" />
+              </div>
+            </div>
+
+            <div class="report-actions">
+              <button type="button" class="btn btn-primary" id="btn-report-print">
+                Cetak / Simpan PDF Resmi (Kop Surat)
+              </button>
+              <button type="button" class="btn btn-secondary" id="btn-report-pdf-direct">
+                Download PDF Langsung
+              </button>
+              <button type="button" class="btn btn-outline" id="btn-report-csv">
+                Ekspor CSV (Excel)
+              </button>
+            </div>
+          </div>
+
+          <!-- Live Report Preview -->
+          <div class="card" id="report-preview-card">
+            <div class="card-header">
+              <h3>Pratinjau Laporan</h3>
+              <span id="report-preview-count" class="muted">0 data</span>
+            </div>
+            <div id="report-preview-body" class="report-preview-body"></div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 6: PENGGUNA & FACE ID                                      -->
+        <!-- =============================================================== -->
+        <section id="view-users" class="view-section">
+          <div class="section-toolbar">
+            <div>
+              <h3 class="toolbar-title">Manajemen Akun &amp; Biometrik Wajah (3 Peran)</h3>
+              <p class="muted">Admin mengelola akun &amp; mendaftarkan 3 pose wajah (128-D) untuk Admin, Penanggung Jawab, dan Petugas.</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="btn-add-user" data-roles="Admin">+ Tambah Pengguna</button>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Nama &amp; Username</th>
+                    <th>NIP / Jabatan / Unit</th>
+                    <th>Peran (Role)</th>
+                    <th>Status Face ID</th>
+                    <th>Status Akun</th>
+                    <th>Login Terakhir</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-users"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 7: AUDIT LOG                                               -->
+        <!-- =============================================================== -->
+        <section id="view-logs" class="view-section">
+          <div class="card table-card">
+            <div class="card-header">
+              <h3>Log Aktivitas &amp; Keamanan Sistem</h3>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-export-logs-csv">Ekspor Log CSV</button>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Pengguna</th>
+                    <th>Peran</th>
+                    <th>Aksi &amp; Modul</th>
+                    <th>Detail</th>
+                    <th>Metode</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-logs"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- VIEW 8: PENGATURAN & KONEKSI GOOGLE SPREADSHEET                 -->
+        <!-- =============================================================== -->
+        <section id="view-settings" class="view-section">
+          <div class="settings-grid">
+            <!-- Database Connection Card -->
+            <div class="card">
+              <div class="card-header">
+                <h3>Koneksi Database Google Spreadsheet</h3>
+                <span id="settings-db-badge" class="badge badge-amber">Mode Demo Lokal</span>
+              </div>
+              <form id="form-db-config" class="form-stack">
+                <div class="form-group">
+                  <label for="cfg-gas-url">URL Web App Google Apps Script (<code>/exec</code>)</label>
+                  <input type="url" id="cfg-gas-url" placeholder="https://script.google.com/macros/s/AKfycb.../exec" />
+                  <small class="form-hint">Kosongkan untuk kembali ke Mode Demo Lokal. Lihat file <code>PANDUAN_SETUP_SPREADSHEET.md</code> untuk panduan 5 menit.</small>
+                </div>
+                <div class="btn-row">
+                  <button type="submit" class="btn btn-primary">Simpan &amp; Uji Koneksi</button>
+                  <button type="button" class="btn btn-outline" id="btn-reset-demo">Reset Data Demo</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Face Recognition Settings Card -->
+            <div class="card">
+              <div class="card-header">
+                <h3>Kalibrasi Face Recognition</h3>
+                <span class="badge badge-teal">ResNet-34 128-D</span>
+              </div>
+              <form id="form-app-settings" class="form-stack">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="set-face-threshold">Tingkat Akurasi (Euclidean Threshold)</label>
+                    <select id="set-face-threshold">
+                      <option value="0.40">Sangat Ketat (0.40 — Keamanan Maksimal)</option>
+                      <option value="0.45" selected>Akurat Seimbang (0.45 — Direkomendasikan)</option>
+                      <option value="0.50">Toleran Cahaya Redup (0.50)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label for="set-require-liveness">Verifikasi Liveness (Anti-Foto)</label>
+                    <select id="set-require-liveness">
+                      <option value="true">Aktif — Wajib kedipan mata / gerak wajah</option>
+                      <option value="false">Nonaktif — Pindai langsung</option>
+                    </select>
+                  </div>
+                </div>
+
+                <hr class="divider" />
+                <h4 class="sub-heading">Identitas Instansi &amp; Kop Laporan PDF</h4>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="set-pemda">Pemerintah Daerah</label>
+                    <input type="text" id="set-pemda" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-instansi">Nama Instansi</label>
+                    <input type="text" id="set-instansi" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="set-alamat">Alamat Instansi</label>
+                  <input type="text" id="set-alamat" />
+                </div>
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="set-telepon">Telepon / Email</label>
+                    <input type="text" id="set-telepon" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-motto">Motto / Tagline</label>
+                    <input type="text" id="set-motto" />
+                  </div>
+                </div>
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="set-pimpinan-jabatan">Jabatan Pimpinan (TTD)</label>
+                    <input type="text" id="set-pimpinan-jabatan" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-pimpinan-nama">Nama Pimpinan</label>
+                    <input type="text" id="set-pimpinan-nama" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-pimpinan-nip">NIP Pimpinan</label>
+                    <input type="text" id="set-pimpinan-nip" />
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label for="set-shifts">Daftar Shift Piket (satu per baris)</label>
+                  <textarea id="set-shifts" rows="3"></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary">Simpan Pengaturan Instansi</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODALS                                                                -->
+  <!-- ===================================================================== -->
+
+  <!-- Modal Quick Connect Spreadsheet (accessible from Login screen) -->
+  <div id="modal-quick-db" class="modal" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Sambungkan Google Spreadsheet</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="form-quick-db" class="modal-body form-stack">
+        <p class="muted">Masukkan URL Web App Google Apps Script (<code>/exec</code>) yang telah Anda deploy dari Google Spreadsheet Anda.</p>
+        <div class="form-group">
+          <label for="quick-gas-url">URL Web App Google Apps Script</label>
+          <input type="url" id="quick-gas-url" placeholder="https://script.google.com/macros/s/.../exec" />
+        </div>
+        <div class="info-banner info-teal">
+          Belum punya URL? Deploy file <code>google-apps-script/Code.gs</code> di Google Spreadsheet Anda, atau biarkan kosong untuk mencoba <strong>Mode Demo Lokal</strong> terlebih dahulu.
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="btn-quick-db-demo">Gunakan Mode Demo</button>
+          <button type="submit" class="btn btn-primary">Hubungkan Sekarang</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Buku Piket (Tambah / Edit Kejadian) -->
+  <div id="modal-piket" class="modal" hidden>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-piket-title">Catat Kejadian Buku Piket</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="form-piket" class="modal-body form-stack">
+        <input type="hidden" id="piket-id" />
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="piket-tanggal">Tanggal *</label>
+            <input type="date" id="piket-tanggal" required />
+          </div>
+          <div class="form-group">
+            <label for="piket-waktu">Waktu (WIB) *</label>
+            <input type="time" id="piket-waktu" required />
+          </div>
+          <div class="form-group">
+            <label for="piket-shift">Shift Piket *</label>
+            <select id="piket-shift" required></select>
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="piket-kategori">Kategori Kejadian *</label>
+            <select id="piket-kategori" required></select>
+          </div>
+          <div class="form-group">
+            <label for="piket-prioritas">Tingkat Prioritas *</label>
+            <select id="piket-prioritas" required>
+              <option value="Rendah">Rendah</option>
+              <option value="Sedang" selected>Sedang</option>
+              <option value="Tinggi">Tinggi</option>
+              <option value="Darurat">Darurat</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="piket-status">Status Penanganan</label>
+            <select id="piket-status">
+              <option value="Dilaporkan">Dilaporkan</option>
+              <option value="Dalam Penanganan">Dalam Penanganan</option>
+              <option value="Selesai">Selesai</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="piket-lokasi">Lokasi / Desa / Ruangan *</label>
+            <input type="text" id="piket-lokasi" required placeholder="Contoh: Ruang Pelayanan Terpadu / Desa Cikancung" />
+          </div>
+          <div class="form-group">
+            <label for="piket-unit">Unit / Bidang Terkait</label>
+            <input type="text" id="piket-unit" placeholder="Contoh: Seksi Trantibum / Sekretariat" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="piket-uraian">Uraian Informasi Kejadian *</label>
+          <textarea id="piket-uraian" rows="4" required placeholder="Jelaskan kronologi kejadian, pihak terkait, dan informasi penting secara jelas..."></textarea>
+        </div>
+        <div class="form-group">
+          <label for="piket-tindak-lanjut">Tindak Lanjut / Penanganan</label>
+          <textarea id="piket-tindak-lanjut" rows="3" placeholder="Tindakan yang telah dilakukan petugas piket..."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Catatan Piket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Verifikasi Penanggung Jawab (Buku Piket) -->
+  <div id="modal-verify-piket" class="modal" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Verifikasi Penanggung Jawab</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="form-verify-piket" class="modal-body form-stack">
+        <input type="hidden" id="verify-piket-id" />
+        <div id="verify-piket-summary" class="info-banner info-teal"></div>
+        <div class="form-group">
+          <label for="verify-status">Keputusan Status</label>
+          <select id="verify-status">
+            <option value="Terverifikasi">Terverifikasi (Disetujui PJ)</option>
+            <option value="Dalam Penanganan">Kembalikan — Perlu Penanganan Lanjutan</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="verify-catatan">Catatan / Arahan Penanggung Jawab</label>
+          <textarea id="verify-catatan" rows="3" placeholder="Tuliskan catatan verifikasi atau instruksi tindak lanjut..."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Verifikasi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Buku Tamu -->
+  <div id="modal-tamu" class="modal" hidden>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-tamu-title">Catat Tamu Masuk</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="form-tamu" class="modal-body form-stack">
+        <input type="hidden" id="tamu-id" />
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="tamu-tanggal">Tanggal *</label>
+            <input type="date" id="tamu-tanggal" required />
+          </div>
+          <div class="form-group">
+            <label for="tamu-jam-masuk">Jam Masuk *</label>
+            <input type="time" id="tamu-jam-masuk" required />
+          </div>
+          <div class="form-group">
+            <label for="tamu-jam-keluar">Jam Keluar (Opsional)</label>
+            <input type="time" id="tamu-jam-keluar" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="tamu-nama">Nama Lengkap Tamu *</label>
+            <input type="text" id="tamu-nama" required placeholder="Nama tamu" />
+          </div>
+          <div class="form-group">
+            <label for="tamu-instansi">Instansi / Desa / Alamat Asal *</label>
+            <input type="text" id="tamu-instansi" required placeholder="Contoh: Pemerintah Desa Cikasungka / Warga" />
+          </div>
+        </div>
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="tamu-hp">No. HP / WhatsApp</label>
+            <input type="tel" id="tamu-hp" placeholder="08xxxxxxxxxx" />
+          </div>
+          <div class="form-group">
+            <label for="tamu-nik">No. Identitas (KTP/NIP)</label>
+            <input type="text" id="tamu-nik" placeholder="Opsional" />
+          </div>
+          <div class="form-group">
+            <label for="tamu-jumlah">Jumlah Orang</label>
+            <input type="number" id="tamu-jumlah" min="1" value="1" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="tamu-tujuan">Unit / Bidang Tujuan *</label>
+            <select id="tamu-tujuan" required></select>
+          </div>
+          <div class="form-group">
+            <label for="tamu-bertemu">Bertemu Dengan</label>
+            <input type="text" id="tamu-bertemu" placeholder="Nama pejabat / staf tujuan" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="tamu-keperluan">Keperluan Kunjungan *</label>
+          <textarea id="tamu-keperluan" rows="3" required placeholder="Jelaskan maksud dan tujuan kunjungan..."></textarea>
+        </div>
+        <div class="form-group">
+          <label for="tamu-catatan">Catatan Tambahan</label>
+          <input type="text" id="tamu-catatan" placeholder="Opsional (misal: menitipkan surat undangan)" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Data Tamu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Jadwal Piket -->
+  <div id="modal-jadwal" class="modal" hidden>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-jadwal-title">Tambah Jadwal Piket</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="form-jadwal" class="modal-body form-stack">
+        <input type="hidden" id="jadwal-id" />
+        <div class="form-row-3">
+          <div class="form-group">
+            <label for="jadwal-tanggal">Tanggal *</label>
+            <input type="date" id="jadwal-tanggal" required />
+          </div>
+          <div class="form-group">
+            <label for="jadwal-shift">Shift / Sesi *</label>
+            <select id="jadwal-shift" required></select>
+          </div>
+          <div class="form-group">
+            <label for="jadwal-regu">Regu / Kelompok</label>
+            <input type="text" id="jadwal-regu" placeholder="Contoh: Regu A / Tim 1" value="Regu A" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="jadwal-petugas-select">Pilih dari Daftar Petugas (atau ketik manual)</label>
+            <select id="jadwal-petugas-select">
+              <option value="">-- Ketik Manual --</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="jadwal-petugas-nama">Nama Petugas Piket *</label>
+            <input type="text" id="jadwal-petugas-nama" required placeholder="Nama lengkap petugas" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="jadwal-jabatan">Jabatan / Unit Bidang</label>
+            <input type="text" id="jadwal-jabatan" placeholder="Contoh: Staf Seksi Trantibum" />
+          </div>
+          <div class="form-group">
+            <label for="jadwal-pj">Penanggung Jawab Piket</label>
+            <input type="text" id="jadwal-pj" placeholder="Nama Penanggung Jawab" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="jadwal-status">Status Tugas</label>
+            <select id="jadwal-status">
+              <option value="Terjadwal">Terjadwal</option>
+              <option value="Hadir / Bertugas">Hadir / Bertugas</option>
+              <option value="Selesai">Selesai</option>
+              <option value="Digantikan">Digantikan</option>
+              <option value="Izin / Berhalangan">Izin / Berhalangan</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="jadwal-keterangan">Keterangan / Pos</label>
+            <input type="text" id="jadwal-keterangan" placeholder="Opsional" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Jadwal</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Impor Jadwal CSV -->
+  <div id="modal-import-jadwal" class="modal" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3>Impor Massal Jadwal Piket (CSV)</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <div class="modal-body form-stack">
+        <p class="muted">Unggah file CSV jadwal bulanan agar langsung masuk ke Google Spreadsheet. Anda bisa mengunduh template CSV terlebih dahulu.</p>
+        <button type="button" class="btn btn-outline btn-sm" id="btn-download-jadwal-template">Unduh Template CSV Jadwal</button>
+        <div class="form-group">
+          <label for="input-jadwal-csv">Pilih File CSV</label>
+          <input type="file" id="input-jadwal-csv" accept=".csv,text/csv" />
+        </div>
+        <div id="import-jadwal-preview" class="muted"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>Batal</button>
+          <button type="button" class="btn btn-primary" id="btn-confirm-import-jadwal" disabled>Impor ke Database</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Pengguna (Tambah / Edit) -->
+  <div id="modal-user" class="modal" hidden>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h3 id="modal-user-title">Tambah Pengguna Baru</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <form id="form-user" class="modal-body form-stack">
+        <input type="hidden" id="user-id" />
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="user-nama">Nama Lengkap *</label>
+            <input type="text" id="user-nama" required placeholder="Nama lengkap" />
+          </div>
+          <div class="form-group">
+            <label for="user-username">Username *</label>
+            <input type="text" id="user-username" required placeholder="huruf kecil tanpa spasi" />
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="user-role">Peran (Role) *</label>
+            <select id="user-role" required>
+              <option value="Petugas">Petugas</option>
+              <option value="Penanggung Jawab">Penanggung Jawab</option>
+              <option value="Admin">Admin</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="user-aktif">Status Akun</label>
+            <select id="user-aktif">
+              <option value="YA">Aktif</option>
+              <option value="TIDAK">Nonaktif</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="user-nip">NIP / ID Pegawai</label>
+            <input type="text" id="user-nip" placeholder="-" />
+          </div>
+          <div class="form-group">
+            <label for="user-jabatan">Jabatan</label>
+            <input type="text" id="user-jabatan" placeholder="Contoh: Kasi Trantibum / Staf Piket" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="user-unit">Unit / Bidang</label>
+          <input type="text" id="user-unit" placeholder="Contoh: Sekretariat Kecamatan" />
+        </div>
+        <div class="form-group">
+          <label for="user-password">Password <small id="user-password-hint">(min. 6 karakter)</small></label>
+          <input type="password" id="user-password" placeholder="Kosongkan saat edit jika tidak diubah" />
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal>Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Pengguna</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Registrasi Wajah (Multi-Pose Face Enrollment) -->
+  <div id="modal-face-enroll" class="modal" hidden>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="enroll-title">Registrasi Face ID (3 Pose Akurat)</h3>
+        <button type="button" class="icon-btn" id="btn-close-enroll">&times;</button>
+      </div>
+      <div class="modal-body form-stack">
+        <div class="info-banner info-teal">
+          <div>
+            Mendaftarkan biometrik wajah untuk: <strong id="enroll-target-name">-</strong> (<span id="enroll-target-role">-</span>).
+            Hanya vektor matematis 128-dimensi yang disimpan ke Spreadsheet (bukan file foto) agar cepat, akurat, dan menjaga privasi.
+          </div>
+        </div>
+
+        <div class="enroll-layout">
+          <div class="face-stage face-stage-enroll">
+            <video id="enroll-face-video" autoplay muted playsinline></video>
+            <canvas id="enroll-face-canvas" class="face-overlay"></canvas>
+            <div class="face-guide-oval" id="enroll-face-oval"></div>
+            <div class="face-hud-top">
+              <span class="face-pill" id="enroll-model-badge">Menyiapkan kamera...</span>
+              <span class="face-pill face-pill-dark" id="enroll-quality-badge">Kualitas: -</span>
+            </div>
+            <div class="face-hud-bottom" id="enroll-status">
+              Posisikan wajah di dalam bingkai oval, lalu ambil 3 sampel pose.
+            </div>
+          </div>
+
+          <div class="enroll-steps-panel">
+            <h4>Langkah Pengambilan Sampel (3 Pose)</h4>
+            <div class="pose-list" id="enroll-pose-list">
+              <div class="pose-item active" data-pose="0">
+                <span class="pose-num">1</span>
+                <div>
+                  <strong>Hadap Lurus ke Kamera</strong>
+                  <small>Ekspresi netral, cahaya merata</small>
+                </div>
+                <span class="pose-status">Menunggu</span>
+              </div>
+              <div class="pose-item" data-pose="1">
+                <span class="pose-num">2</span>
+                <div>
+                  <strong>Miring Sedikit ke Kiri</strong>
+                  <small>Sekitar 10–15 derajat</small>
+                </div>
+                <span class="pose-status">Menunggu</span>
+              </div>
+              <div class="pose-item" data-pose="2">
+                <span class="pose-num">3</span>
+                <div>
+                  <strong>Miring Sedikit ke Kanan</strong>
+                  <small>Sekitar 10–15 derajat</small>
+                </div>
+                <span class="pose-status">Menunggu</span>
+              </div>
+            </div>
+
+            <div class="enroll-actions">
+              <button type="button" class="btn btn-primary btn-block" id="btn-capture-pose" disabled>
+                Ambil Sampel Pose 1
+              </button>
+              <button type="button" class="btn btn-outline btn-block" id="btn-reset-poses">
+                Ulangi dari Awal
+              </button>
+              <button type="button" class="btn btn-secondary btn-block" id="btn-save-enrollment" disabled>
+                Simpan Face ID ke Database
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- OFFICIAL PRINT AREA (ONLY VISIBLE DURING PRINT / SAVE PDF)            -->
+  <!-- ===================================================================== -->
+  <section id="print-area" class="print-area" aria-hidden="true"></section>
+
+  <!-- External CDN Libraries (Face Recognition AI + Direct PDF Export) -->
+  <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <!-- Application Scripts -->
+  <script defer src="js/config.js"></script>
+  <script defer src="js/api.js"></script>
+  <script defer src="js/face-auth.js"></script>
+  <script defer src="js/reports.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
