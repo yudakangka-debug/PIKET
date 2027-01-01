@@ -11,7 +11,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css?v=2.2.0" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="css/style.css?v=2.3.0" />
 </head>
 <body>
   <!-- Toast Notification Container -->
@@ -229,6 +230,11 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
           <span>Dashboard</span>
         </button>
+        <button type="button" class="nav-item" data-view="absen">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          <span>Daftar Hadir</span>
+          <span class="nav-badge nav-badge-teal" id="badge-absen-today" hidden>0</span>
+        </button>
         <button type="button" class="nav-item" data-view="piket">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
           <span>Buku Piket</span>
@@ -321,13 +327,17 @@
               <p class="dash-hero-sub" id="dash-hero-kelompok">Memuat informasi kelompok piket hari ini...</p>
             </div>
             <div class="dash-hero-actions">
-              <button type="button" class="btn btn-gold" id="qa-add-piket">
+              <button type="button" class="btn btn-gold" id="qa-go-absen">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                Absen Selfie Piket
+              </button>
+              <button type="button" class="btn btn-glass" id="qa-add-piket">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                Catat Kejadian Piket
+                Catat Kejadian
               </button>
               <button type="button" class="btn btn-glass" id="qa-add-tamu">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
-                Catat Tamu Masuk
+                Tamu Masuk
               </button>
               <button type="button" class="btn btn-glass" id="qa-print-today">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -418,6 +428,110 @@
         </section>
 
         <!-- =============================================================== -->
+        <!-- VIEW 1B: DAFTAR HADIR PIKET (SELFIE + RADIUS 100M + JADWAL HARI INI) -->
+        <!-- =============================================================== -->
+        <section id="view-absen" class="view-section">
+          <div id="absen-eligibility-banner" class="info-banner info-teal">
+            <div id="absen-eligibility-text">Memeriksa status jadwal piket Anda hari ini...</div>
+            <button type="button" class="btn btn-outline btn-sm" id="btn-refresh-gps">Perbarui GPS</button>
+          </div>
+
+          <div class="absen-grid">
+            <!-- Panel Kamera Selfie & Kirim Absen -->
+            <div class="card">
+              <div class="card-header">
+                <h3>Absen Kehadiran Selfie Piket</h3>
+                <span class="badge badge-teal" id="absen-kelompok-badge">Kelompok -</span>
+              </div>
+
+              <div class="selfie-stage">
+                <video id="absen-video" autoplay muted playsinline></video>
+                <img id="absen-preview-img" class="selfie-preview" alt="Pratinjau Selfie" hidden />
+                <div class="face-hud-top">
+                  <span class="face-pill" id="absen-gps-pill">GPS: Belum dicek</span>
+                  <span class="face-pill face-pill-dark" id="absen-radius-pill">Radius: maks. 100 m</span>
+                </div>
+                <div class="face-hud-bottom" id="absen-cam-status">
+                  Klik "Buka Kamera Selfie" lalu cek GPS dalam radius 100 meter dari Kantor Kecamatan Cikancung.
+                </div>
+              </div>
+
+              <div class="form-stack" style="margin-top:14px;">
+                <div class="btn-row">
+                  <button type="button" class="btn btn-outline" id="btn-start-selfie">Buka Kamera Selfie</button>
+                  <button type="button" class="btn btn-secondary" id="btn-snap-selfie" disabled>Ambil Foto Selfie</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-retake-selfie" hidden>Ulangi Foto</button>
+                </div>
+                <div class="form-group">
+                  <label for="absen-catatan">Catatan Kehadiran (Opsional)</label>
+                  <input type="text" id="absen-catatan" placeholder="Contoh: Siap bertugas di pos pelayanan utama" />
+                </div>
+                <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-submit-absen" disabled>
+                  Kirim Absen Hadir Piket
+                </button>
+                <div id="absen-already-box" class="info-banner info-teal" hidden style="margin-bottom:0;">
+                  <div id="absen-already-text"></div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-checkout-my-absen" hidden>Catat Selesai Piket</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Panel Peta Radius 100 Meter & Status Geofencing -->
+            <div class="card">
+              <div class="card-header">
+                <h3>Verifikasi Titik Lokasi (Radius 100 m)</h3>
+                <span class="badge badge-emerald" id="absen-geo-status-badge">Menunggu GPS</span>
+              </div>
+              <div id="absen-map" class="geo-map-box"></div>
+              <div class="geo-metrics-grid">
+                <div class="geo-metric">
+                  <small>Jarak ke Kantor</small>
+                  <strong id="absen-distance-val">- m</strong>
+                </div>
+                <div class="geo-metric">
+                  <small>Batas Radius</small>
+                  <strong id="absen-max-radius-val">100 m</strong>
+                </div>
+                <div class="geo-metric">
+                  <small>Akurasi GPS</small>
+                  <strong id="absen-accuracy-val">- m</strong>
+                </div>
+              </div>
+              <div class="muted" id="absen-coords-text" style="margin-top:10px;">
+                Titik Kantor Kecamatan Cikancung: -6.9922, 107.8275
+              </div>
+            </div>
+          </div>
+
+          <!-- Tabel Rekap Daftar Hadir -->
+          <div class="card table-card">
+            <div class="card-header">
+              <h3>Rekap Daftar Hadir Piket</h3>
+              <div class="filter-group" style="justify-content:flex-end;">
+                <input type="date" id="absen-filter-date" title="Filter tanggal (kosongkan untuk semua)" />
+                <input type="search" id="absen-search" placeholder="Cari nama petugas, kelompok..." />
+              </div>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Foto Selfie</th>
+                    <th>Tanggal &amp; Jam</th>
+                    <th>Petugas &amp; Jabatan</th>
+                    <th>Kelompok</th>
+                    <th>Lokasi &amp; Jarak GPS</th>
+                    <th>Status</th>
+                    <th class="text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-absen"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
         <!-- VIEW 2: BUKU PIKET (CATATAN KEJADIAN)                           -->
         <!-- =============================================================== -->
         <section id="view-piket" class="view-section">
@@ -447,8 +561,8 @@
                   <tr>
                     <th>Tanggal &amp; Shift</th>
                     <th>Kategori &amp; Prioritas</th>
-                    <th>Lokasi / Unit</th>
-                    <th>Uraian Kejadian &amp; Tindak Lanjut</th>
+                    <th>Lokasi / Titik GPS</th>
+                    <th>Uraian Kejadian &amp; Dokumentasi</th>
                     <th>Petugas</th>
                     <th>Status</th>
                     <th class="text-right">Aksi</th>
@@ -604,8 +718,9 @@
               <div class="form-group">
                 <label for="rep-module">Jenis Laporan</label>
                 <select id="rep-module">
-                  <option value="gabungan">Rekap Gabungan (Buku Piket + Tamu + Jadwal)</option>
-                  <option value="piket">Buku Piket (Catatan Kejadian)</option>
+                  <option value="gabungan">Rekap Gabungan (Buku Piket + Tamu + Jadwal + Hadir)</option>
+                  <option value="piket">Buku Piket (Catatan Kejadian &amp; Dokumentasi)</option>
+                  <option value="absen">Daftar Hadir Piket (Selfie &amp; Radius GPS)</option>
                   <option value="tamu">Buku Tamu Instansi</option>
                   <option value="jadwal">Jadwal Piket Petugas</option>
                 </select>
@@ -770,6 +885,28 @@
                 </div>
 
                 <hr class="divider" />
+                <h4 class="sub-heading">Titik Lokasi Kantor &amp; Radius Absen Selfie (Geofencing)</h4>
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="set-kantor-lat">Latitude Kantor</label>
+                    <input type="text" id="set-kantor-lat" placeholder="-6.9922" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-kantor-lng">Longitude Kantor</label>
+                    <input type="text" id="set-kantor-lng" placeholder="107.8275" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-kantor-radius">Radius Absen (Meter)</label>
+                    <input type="number" id="set-kantor-radius" min="20" max="2000" value="100" />
+                  </div>
+                </div>
+                <div>
+                  <button type="button" class="btn btn-outline btn-sm" id="btn-set-office-gps-here">
+                    Gunakan Titik GPS Saya Sekarang sebagai Lokasi Kantor
+                  </button>
+                </div>
+
+                <hr class="divider" />
                 <h4 class="sub-heading">Identitas Instansi &amp; Kop Laporan PDF</h4>
 
                 <div class="form-row-2">
@@ -887,14 +1024,61 @@
             </select>
           </div>
         </div>
-        <div class="form-row-2">
+        <div class="form-row-3">
           <div class="form-group">
-            <label for="piket-lokasi">Lokasi / Desa / Ruangan *</label>
-            <input type="text" id="piket-lokasi" required placeholder="Contoh: Ruang Pelayanan Terpadu / Desa Cikancung" />
+            <label for="piket-area">Area Kejadian *</label>
+            <select id="piket-area" required>
+              <option value="Di Dalam Kantor">Di Dalam Kantor</option>
+              <option value="Di Luar Kantor">Di Luar Kantor (Lapangan — Wajib GPS &amp; Foto)</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="piket-lokasi">Nama Lokasi / Desa / Ruangan *</label>
+            <input type="text" id="piket-lokasi" required placeholder="Contoh: Ruang Pelayanan / Jl. Raya Cikancung Desa Cikasungka" />
           </div>
           <div class="form-group">
             <label for="piket-unit">Unit / Bidang Terkait</label>
-            <input type="text" id="piket-unit" placeholder="Contoh: Seksi Trantibum / Sekretariat" />
+            <input type="text" id="piket-unit" placeholder="Contoh: Seksi Trantib / Sekretariat" />
+          </div>
+        </div>
+
+        <!-- Panel Lokasi GPS & Dokumentasi Foto (wajib saat Di Luar Kantor, opsional saat Di Dalam Kantor) -->
+        <div id="piket-outside-box" class="outside-box">
+          <div class="outside-box-head">
+            <div>
+              <strong>Titik Lokasi GPS &amp; Foto Dokumentasi Kejadian</strong>
+              <div class="muted" id="piket-outside-hint">Opsional untuk kejadian di dalam kantor; <strong>wajib</strong> untuk kejadian di luar kantor.</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-piket-get-gps">
+              Ambil Titik Lokasi GPS
+            </button>
+          </div>
+          <div class="form-row-3">
+            <div class="form-group">
+              <label for="piket-gps-lat">Latitude (Lintang)</label>
+              <input type="text" id="piket-gps-lat" placeholder="-6.992200" />
+            </div>
+            <div class="form-group">
+              <label for="piket-gps-lng">Longitude (Bujur)</label>
+              <input type="text" id="piket-gps-lng" placeholder="107.827500" />
+            </div>
+            <div class="form-group">
+              <label>Tautan Peta</label>
+              <a id="piket-maps-link" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm" style="text-decoration:none; pointer-events:none; opacity:0.5;">
+                Belum ada titik GPS
+              </a>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="piket-foto-input">Foto Dokumentasi Kejadian (Kamera / Galeri)</label>
+            <div class="photo-upload-row">
+              <input type="file" id="piket-foto-input" accept="image/*" capture="environment" />
+              <button type="button" class="btn btn-outline btn-sm" id="btn-piket-clear-foto" hidden>Hapus Foto</button>
+            </div>
+            <div id="piket-foto-preview-wrap" class="photo-preview-wrap" hidden>
+              <img id="piket-foto-preview" alt="Dokumentasi Kejadian" />
+              <span class="muted" id="piket-foto-info"></span>
+            </div>
           </div>
         </div>
         <div class="form-group">
@@ -1244,21 +1428,36 @@
     </div>
   </div>
 
+  <!-- Modal Pratinjau Foto (Selfie / Dokumentasi Kejadian) -->
+  <div id="modal-photo-preview" class="modal" hidden>
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h3 id="photo-preview-title">Dokumentasi Foto</h3>
+        <button type="button" class="icon-btn" data-close-modal>&times;</button>
+      </div>
+      <div class="modal-body" style="text-align:center;">
+        <img id="photo-preview-img" alt="Pratinjau Foto" style="max-width:100%; max-height:70vh; border-radius:12px; box-shadow:var(--shadow-md);" />
+        <p id="photo-preview-caption" class="muted" style="margin-top:12px;"></p>
+      </div>
+    </div>
+  </div>
+
   <!-- ===================================================================== -->
   <!-- OFFICIAL PRINT AREA (ONLY VISIBLE DURING PRINT / SAVE PDF)            -->
   <!-- ===================================================================== -->
   <section id="print-area" class="print-area" aria-hidden="true"></section>
 
-  <!-- External CDN Libraries (Face Recognition AI + Direct PDF Export) -->
+  <!-- External CDN Libraries (Face Recognition AI + Leaflet Map + Direct PDF Export) -->
   <script defer src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/dist/face-api.js"></script>
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.2.0"></script>
-  <script defer src="js/api.js?v=2.2.0"></script>
-  <script defer src="js/face-auth.js?v=2.2.0"></script>
-  <script defer src="js/reports.js?v=2.2.0"></script>
-  <script defer src="js/app.js?v=2.2.0"></script>
+  <script defer src="js/config.js?v=2.3.0"></script>
+  <script defer src="js/api.js?v=2.3.0"></script>
+  <script defer src="js/face-auth.js?v=2.3.0"></script>
+  <script defer src="js/reports.js?v=2.3.0"></script>
+  <script defer src="js/app.js?v=2.3.0"></script>
 </body>
 </html>

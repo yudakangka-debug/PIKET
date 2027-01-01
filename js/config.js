@@ -141,6 +141,9 @@ window.SIPIKET_CONFIG = (() => {
     nama_kaunit: 'TATANG SUARSA, S.PD',
     jabatan_kaunit: 'KAUNIT POL PP CIKANCUNG',
     nip_kaunit: 'NIP. 19711127 199403 1 004',
+    kantor_lat: '-6.9922',
+    kantor_lng: '107.8275',
+    kantor_radius_m: '100',
     face_threshold: '0.45',
     require_liveness: 'true',
     shift_list_json: JSON.stringify([
@@ -284,6 +287,7 @@ window.SIPIKET_CONFIG = (() => {
       piket: [],
       tamu: [],
       jadwal: jadwalJan,
+      absen: [],
       logs: []
     };
   }

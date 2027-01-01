@@ -66,10 +66,12 @@ window.SIPIKET_REPORTS = (() => {
     const piket = filterByRange(data.piket, 'tanggal', range.from, range.to);
     const tamu = filterByRange(data.tamu, 'tanggal', range.from, range.to);
     const jadwal = filterByRange(data.jadwal, 'tanggal', range.from, range.to);
+    const absen = filterByRange(data.absen || [], 'tanggal', range.from, range.to);
 
     const titles = {
-      gabungan: 'LAPORAN REKAPITULASI BUKU PIKET, BUKU TAMU & JADWAL PIKET',
-      piket: 'LAPORAN BUKU PIKET (CATATAN KEJADIAN HARIAN)',
+      gabungan: 'LAPORAN REKAPITULASI BUKU PIKET, DAFTAR HADIR, BUKU TAMU & JADWAL PIKET',
+      piket: 'LAPORAN BUKU PIKET (CATATAN KEJADIAN & DOKUMENTASI)',
+      absen: 'LAPORAN DAFTAR HADIR PIKET (SELFIE & VERIFIKASI RADIUS 100 M)',
       tamu: 'LAPORAN BUKU TAMU INSTANSI',
       jadwal: 'LAPORAN JADWAL PIKET PETUGAS'
     };
@@ -79,6 +81,7 @@ window.SIPIKET_REPORTS = (() => {
       title: titles[moduleType] || titles.gabungan,
       range,
       piket,
+      absen,
       tamu,
       jadwal
     };
@@ -112,6 +115,31 @@ window.SIPIKET_REPORTS = (() => {
                   <td><div>${escHtml(p.uraian_kejadian)}</div>${p.tindak_lanjut ? `<div class="cell-sub"><strong>TL:</strong> ${escHtml(p.tindak_lanjut)}</div>` : ''}</td>
                   <td>${escHtml(p.petugas_nama)}</td>
                   <td><span class="badge badge-teal">${escHtml(p.status)}</span></td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table></div>
+        `);
+      }
+    }
+
+    if (dataset.moduleType === 'gabungan' || dataset.moduleType === 'absen') {
+      const absenList = dataset.absen || [];
+      parts.push(`<h4 class="sub-heading">Daftar Hadir Piket Selfie (${absenList.length} kehadiran)</h4>`);
+      if (!absenList.length) {
+        parts.push(`<p class="muted">Belum ada catatan daftar hadir pada periode ini.</p>`);
+      } else {
+        parts.push(`
+          <div class="table-responsive"><table class="data-table">
+            <thead><tr><th>Tanggal &amp; Jam</th><th>Petugas &amp; Jabatan</th><th>Kelompok</th><th>Jarak &amp; Titik GPS</th><th>Status</th></tr></thead>
+            <tbody>
+              ${absenList.map((a) => `
+                <tr>
+                  <td><div class="cell-main">${escHtml(a.tanggal)}</div><div class="cell-sub">${escHtml(a.waktu_masuk)} – ${escHtml(a.waktu_pulang || 'Aktif')}</div></td>
+                  <td><div class="cell-main">${escHtml(a.nama_petugas)}</div><div class="cell-sub">${escHtml(a.jabatan)}</div></td>
+                  <td><span class="badge badge-emerald">${escHtml(a.kelompok)}</span></td>
+                  <td>${escHtml(a.jarak_meter)} m (${escHtml(a.lat)}, ${escHtml(a.lng)})</td>
+                  <td><span class="badge badge-teal">${escHtml(a.status)}</span></td>
                 </tr>
               `).join('')}
             </tbody>
@@ -200,11 +228,44 @@ window.SIPIKET_REPORTS = (() => {
                 <td>${idx + 1}</td>
                 <td>${escHtml(p.tanggal)}<br/>${escHtml(p.waktu)} WIB<br/><small>${escHtml(p.shift)}</small></td>
                 <td><strong>${escHtml(p.kategori)}</strong><br/>Prioritas: ${escHtml(p.prioritas)}</td>
-                <td>${escHtml(p.lokasi)}</td>
-                <td>${escHtml(p.uraian_kejadian)}${p.tindak_lanjut ? `<br/><em>Tindak Lanjut:</em> ${escHtml(p.tindak_lanjut)}` : ''}${p.catatan_pj ? `<br/><em>Catatan PJ:</em> ${escHtml(p.catatan_pj)}` : ''}</td>
+                <td>${escHtml(p.lokasi)}${p.area_kejadian === 'Di Luar Kantor' ? '<br/><strong>[Di Luar Kantor]</strong>' : ''}${p.gps_lat && p.gps_lng ? `<br/><small>GPS: ${escHtml(p.gps_lat)}, ${escHtml(p.gps_lng)}</small>` : ''}</td>
+                <td>${escHtml(p.uraian_kejadian)}${p.tindak_lanjut ? `<br/><em>Tindak Lanjut:</em> ${escHtml(p.tindak_lanjut)}` : ''}${p.catatan_pj ? `<br/><em>Catatan PJ:</em> ${escHtml(p.catatan_pj)}` : ''}${p.foto_dokumentasi ? `<br/><img src="${p.foto_dokumentasi}" style="max-width:110px; max-height:75px; margin-top:4px; border:1px solid #666;"/>` : ''}</td>
                 <td>${escHtml(p.petugas_nama)}<br/><strong>${escHtml(p.status)}</strong>${p.verifikasi_oleh ? `<br/><small>Verif: ${escHtml(p.verifikasi_oleh)}</small>` : ''}</td>
               </tr>
             `).join('') : '<tr><td colspan="6" style="text-align:center;">Tidak ada catatan kejadian pada periode ini.</td></tr>'}
+          </tbody>
+        </table>
+      `);
+    }
+
+    if (dataset.moduleType === 'gabungan' || dataset.moduleType === 'absen') {
+      const absenList = dataset.absen || [];
+      sections.push(`
+        <div class="print-section-title">DAFTAR HADIR PIKET — SELFIE &amp; VERIFIKASI RADIUS 100 M (${absenList.length} Kehadiran)</div>
+        <table class="print-table">
+          <thead>
+            <tr>
+              <th style="width:26px;">No</th>
+              <th style="width:65px;">Foto</th>
+              <th style="width:92px;">Tgl / Jam</th>
+              <th>Nama Petugas &amp; Jabatan</th>
+              <th style="width:82px;">Kelompok</th>
+              <th style="width:125px;">Koordinat &amp; Jarak</th>
+              <th style="width:76px;">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${absenList.length ? absenList.map((a, idx) => `
+              <tr>
+                <td>${idx + 1}</td>
+                <td style="text-align:center;">${a.foto_selfie ? `<img src="${a.foto_selfie}" style="width:54px; height:42px; object-fit:cover; border:1px solid #555;"/>` : '-'}</td>
+                <td>${escHtml(a.tanggal)}<br/>${escHtml(a.waktu_masuk)} - ${escHtml(a.waktu_pulang || '-')}</td>
+                <td><strong>${escHtml(a.nama_petugas)}</strong><br/><small>${escHtml(a.jabatan)}</small></td>
+                <td>${escHtml(a.kelompok)}</td>
+                <td>${escHtml(a.jarak_meter)} m dari kantor<br/><small>${escHtml(a.lat)}, ${escHtml(a.lng)}</small></td>
+                <td>${escHtml(a.status)}</td>
+              </tr>
+            `).join('') : '<tr><td colspan="7" style="text-align:center;">Belum ada daftar hadir pada periode ini.</td></tr>'}
           </tbody>
         </table>
       `);
@@ -478,8 +539,14 @@ window.SIPIKET_REPORTS = (() => {
     if (dataset.moduleType === 'piket') {
       downloadCSV(
         `SIPIKET_Buku_Piket_${slug}.csv`,
-        ['ID', 'Tanggal', 'Waktu', 'Shift', 'Petugas', 'Unit Bidang', 'Kategori', 'Prioritas', 'Lokasi', 'Uraian Kejadian', 'Tindak Lanjut', 'Status', 'Verifikasi Oleh', 'Catatan PJ'],
-        dataset.piket.map((p) => [p.id, p.tanggal, p.waktu, p.shift, p.petugas_nama, p.unit_bidang, p.kategori, p.prioritas, p.lokasi, p.uraian_kejadian, p.tindak_lanjut, p.status, p.verifikasi_oleh, p.catatan_pj])
+        ['ID', 'Tanggal', 'Waktu', 'Kelompok/Shift', 'Area Kejadian', 'Petugas', 'Unit Bidang', 'Kategori', 'Prioritas', 'Lokasi', 'GPS Lat', 'GPS Lng', 'Uraian Kejadian', 'Tindak Lanjut', 'Status', 'Verifikasi Oleh', 'Catatan PJ'],
+        dataset.piket.map((p) => [p.id, p.tanggal, p.waktu, p.shift, p.area_kejadian || 'Di Dalam Kantor', p.petugas_nama, p.unit_bidang, p.kategori, p.prioritas, p.lokasi, p.gps_lat || '', p.gps_lng || '', p.uraian_kejadian, p.tindak_lanjut, p.status, p.verifikasi_oleh, p.catatan_pj])
+      );
+    } else if (dataset.moduleType === 'absen') {
+      downloadCSV(
+        `SIPIKET_Daftar_Hadir_${slug}.csv`,
+        ['ID', 'Tanggal', 'Jam Masuk', 'Jam Pulang', 'Kelompok', 'Nama Petugas', 'Jabatan', 'GPS Lat', 'GPS Lng', 'Jarak Kantor (m)', 'Status', 'Catatan'],
+        (dataset.absen || []).map((a) => [a.id, a.tanggal, a.waktu_masuk, a.waktu_pulang, a.kelompok, a.nama_petugas, a.jabatan, a.lat, a.lng, a.jarak_meter, a.status, a.catatan])
       );
     } else if (dataset.moduleType === 'tamu') {
       downloadCSV(

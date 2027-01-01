@@ -271,6 +271,7 @@ window.SIPIKET_API = (() => {
           piket: db.piket,
           tamu: db.tamu,
           jadwal: db.jadwal,
+          absen: db.absen || [],
           settings: db.settings,
           usersSummary: db.users.map(safeDemoUser),
           logs: canVerify ? db.logs : []
@@ -281,7 +282,7 @@ window.SIPIKET_API = (() => {
           id: genId('PKT'),
           tanggal: payload.tanggal || CFG.todayStr(),
           waktu: payload.waktu || '08:00',
-          shift: payload.shift || 'Piket Harian (08:00 - 16:00)',
+          shift: payload.shift || 'Kelompok 1',
           petugas_id: currentUser.id,
           petugas_nama: payload.petugas_nama || currentUser.nama_lengkap,
           unit_bidang: payload.unit_bidang || currentUser.unit_bidang,
@@ -294,11 +295,15 @@ window.SIPIKET_API = (() => {
           verifikasi_oleh: '',
           verifikasi_waktu: '',
           catatan_pj: '',
+          area_kejadian: payload.area_kejadian || 'Di Dalam Kantor',
+          gps_lat: payload.gps_lat || '',
+          gps_lng: payload.gps_lng || '',
+          foto_dokumentasi: payload.foto_dokumentasi || '',
           created_at: now,
           updated_at: now
         };
         db.piket.unshift(item);
-        addDemoLog(db, currentUser, 'CREATE', 'Buku_Piket', `Mencatat kejadian ${item.id} (${item.kategori})`, 'SESSION');
+        addDemoLog(db, currentUser, 'CREATE', 'Buku_Piket', `Mencatat kejadian ${item.id} (${item.area_kejadian})`, 'SESSION');
         saveDemoDb(db);
         return { ok: true, item };
       }
@@ -457,6 +462,55 @@ window.SIPIKET_API = (() => {
         if (!canVerify) return { ok: false, error: 'Hanya Admin atau Penanggung Jawab yang dapat menghapus jadwal.' };
         db.jadwal = db.jadwal.filter((j) => j.id !== payload.id);
         addDemoLog(db, currentUser, 'DELETE', 'Jadwal_Piket', `Menghapus jadwal ${payload.id}`, 'SESSION');
+        saveDemoDb(db);
+        return { ok: true, id: payload.id };
+      }
+
+      case 'create_absen': {
+        db.absen = db.absen || [];
+        const today = CFG.todayStr();
+        const already = db.absen.find((a) => String(a.tanggal).slice(0, 10) === today && a.user_id === currentUser.id);
+        if (already) return { ok: false, error: `Anda sudah absen hadir hari ini pukul ${already.waktu_masuk} WIB.` };
+        const d = new Date();
+        const item = {
+          id: genId('ABS'),
+          tanggal: today,
+          waktu_masuk: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+          waktu_pulang: '',
+          kelompok: payload.kelompok || `Kelompok ${CFG.getKelompokForDate(today)}`,
+          user_id: currentUser.id,
+          nama_petugas: currentUser.nama_lengkap,
+          jabatan: currentUser.jabatan || 'STAFF',
+          lat: String(payload.lat || ''),
+          lng: String(payload.lng || ''),
+          jarak_meter: Number(payload.jarak_meter || 0),
+          akurasi_gps: Number(payload.akurasi_gps || 0),
+          foto_selfie: payload.foto_selfie || '',
+          status: 'Hadir',
+          catatan: payload.catatan || '',
+          created_at: now,
+          updated_at: now
+        };
+        db.absen.unshift(item);
+        addDemoLog(db, currentUser, 'ABSEN_MASUK', 'Daftar_Hadir', `Absen selfie (${item.kelompok}, ${item.jarak_meter}m)`, 'SELFIE_GPS');
+        saveDemoDb(db);
+        return { ok: true, item };
+      }
+
+      case 'checkout_absen': {
+        db.absen = db.absen || [];
+        const idx = db.absen.findIndex((a) => a.id === payload.id);
+        if (idx < 0) return { ok: false, error: 'Data absen tidak ditemukan.' };
+        const d = new Date();
+        const jam = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        db.absen[idx] = { ...db.absen[idx], waktu_pulang: jam, status: 'Selesai Piket', updated_at: now };
+        saveDemoDb(db);
+        return { ok: true, item: db.absen[idx] };
+      }
+
+      case 'delete_absen': {
+        if (currentUser.role !== 'Admin') return { ok: false, error: 'Hanya Admin yang dapat menghapus daftar hadir.' };
+        db.absen = (db.absen || []).filter((a) => a.id !== payload.id);
         saveDemoDb(db);
         return { ok: true, id: payload.id };
       }

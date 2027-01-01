@@ -16,6 +16,7 @@
     piket: [],
     tamu: [],
     jadwal: [],
+    absen: [],
     users: [],
     logs: [],
     activeView: 'dashboard',
@@ -25,7 +26,13 @@
     enrollTargetUser: null,
     enrollDescriptors: [null, null, null],
     enrollPoseIndex: 0,
-    pendingImportJadwal: []
+    pendingImportJadwal: [],
+    selfieStream: null,
+    selfiePhotoDataUrl: '',
+    absenGps: null,
+    absenMap: null,
+    absenMapLayers: null,
+    piketPhotoDataUrl: ''
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -292,6 +299,7 @@
       state.piket = res.piket || [];
       state.tamu = res.tamu || [];
       state.jadwal = res.jadwal || [];
+      state.absen = res.absen || [];
       state.users = res.usersSummary || [];
       state.logs = res.logs || [];
       state.settings = { ...CFG.DEFAULT_SETTINGS, ...(res.settings || {}) };
@@ -377,19 +385,26 @@
     $$('.nav-item').forEach((n) => n.classList.toggle('active', n.dataset.view === viewName));
 
     const meta = {
-      dashboard: ['Dashboard Operasional', 'Ringkasan Buku Piket, Buku Tamu & Jadwal Piket hari ini'],
-      piket: ['Buku Piket (Catatan Kejadian)', 'Pencatatan kronologi kejadian, tindak lanjut & verifikasi Penanggung Jawab'],
+      dashboard: ['Dashboard Operasional', 'Ringkasan Buku Piket, Daftar Hadir, Buku Tamu & Jadwal Piket hari ini'],
+      absen: ['Daftar Hadir Piket (Selfie & Radius 100 m)', 'Absen kehadiran khusus petugas terjadwal hari ini di dalam radius 100 meter Kantor'],
+      piket: ['Buku Piket (Catatan Kejadian)', 'Pencatatan kejadian di dalam & di luar kantor (GPS + Foto) serta verifikasi PJ'],
       tamu: ['Buku Tamu Instansi', 'Registrasi kunjungan tamu, tujuan bidang & check-out real-time'],
-      jadwal: ['Jadwal Piket Petugas', 'Pengaturan regu, shift & penugasan piket (siap disesuaikan format custom)'],
+      jadwal: ['Jadwal Piket Petugas', 'Matriks Hijau Resmi 6 Kelompok — Rotasi 1 Tahun Penuh Kecamatan Cikancung'],
       laporan: ['Laporan & Ekspor (PDF / CSV)', 'Cetak laporan resmi berkop surat Kecamatan Cikancung harian & bulanan'],
       users: ['Pengguna & Biometrik Face ID', 'Pengelolaan peran Admin, Penanggung Jawab, Petugas & registrasi 3 pose wajah'],
-      logs: ['Audit Log Aktivitas', 'Riwayat login Face ID, verifikasi & perubahan data sistem'],
-      settings: ['Pengaturan Instansi & Face ID', 'Identitas kop laporan PDF, kalibrasi akurasi wajah, daftar shift & cadangan data']
+      logs: ['Audit Log Aktivitas', 'Riwayat login Face ID, absensi, verifikasi & perubahan data sistem'],
+      settings: ['Pengaturan Instansi & Face ID', 'Titik koordinat kantor, kalibrasi akurasi wajah, kop laporan PDF & cadangan data']
     };
     const [title, sub] = meta[viewName] || meta.dashboard;
     $('#page-title').textContent = title;
     $('#page-subtitle').textContent = sub;
 
+    if (viewName !== 'absen') stopSelfieCamera();
+    if (viewName === 'absen') {
+      renderAbsenView();
+      setTimeout(() => initOrUpdateAbsenMap(), 120);
+      if (!state.absenGps) refreshAbsenGPS();
+    }
     if (viewName === 'laporan') renderReportPreview();
     if (viewName === 'settings') fillSettingsForm();
 
@@ -403,6 +418,7 @@
    * ========================================================================== */
   function renderAll() {
     renderDashboard();
+    renderAbsenView();
     renderPiketTable();
     renderTamuTable();
     renderJadwalTable();
@@ -471,6 +487,13 @@
     const bTamu = $('#badge-active-tamu');
     bTamu.textContent = tamuActive.length;
     bTamu.hidden = tamuActive.length === 0;
+
+    const absenTodayCount = state.absen.filter((a) => String(a.tanggal || '').slice(0, 10) === today).length;
+    const bAbsen = $('#badge-absen-today');
+    if (bAbsen) {
+      bAbsen.textContent = absenTodayCount;
+      bAbsen.hidden = absenTodayCount === 0;
+    }
 
     // Kejadian Terbaru
     const recentPiket = [...state.piket].sort((a, b) => String(b.tanggal + b.waktu).localeCompare(String(a.tanggal + a.waktu))).slice(0, 5);
@@ -563,12 +586,17 @@
             </td>
             <td>
               <div class="cell-main">${REP.escHtml(p.lokasi)}</div>
-              <div class="cell-sub">${REP.escHtml(p.unit_bidang)}</div>
+              <div class="cell-sub">
+                <span class="badge ${p.area_kejadian === 'Di Luar Kantor' ? 'badge-amber' : 'badge-teal'}">${REP.escHtml(p.area_kejadian || 'Di Dalam Kantor')}</span>
+                ${p.unit_bidang ? ` • ${REP.escHtml(p.unit_bidang)}` : ''}
+              </div>
+              ${p.gps_lat && p.gps_lng ? `<a class="gps-link-chip" href="https://www.google.com/maps?q=${encodeURIComponent(p.gps_lat + ',' + p.gps_lng)}" target="_blank" rel="noopener">📍 ${REP.escHtml(p.gps_lat)}, ${REP.escHtml(p.gps_lng)}</a>` : ''}
             </td>
             <td style="min-width:240px;">
               <div>${REP.escHtml(p.uraian_kejadian)}</div>
               ${p.tindak_lanjut ? `<div class="cell-sub"><strong>Tindak Lanjut:</strong> ${REP.escHtml(p.tindak_lanjut)}</div>` : ''}
               ${p.catatan_pj ? `<div class="cell-sub" style="color:#065f46;"><strong>Catatan PJ:</strong> ${REP.escHtml(p.catatan_pj)}</div>` : ''}
+              ${p.foto_dokumentasi ? `<div style="margin-top:6px;"><img class="thumb-photo" src="${p.foto_dokumentasi}" alt="Foto Kejadian" data-preview-photo="${REP.escHtml(p.id)}" data-preview-type="piket" title="Klik untuk memperbesar foto dokumentasi"/></div>` : ''}
             </td>
             <td>
               <div class="cell-main">${REP.escHtml(p.petugas_nama)}</div>
@@ -790,6 +818,433 @@
   }
 
   /* ==========================================================================
+   * DAFTAR HADIR PIKET (SELFIE + RADIUS 100M + VALIDASI JADWAL HARI INI)
+   * ========================================================================== */
+  function haversineMeters(lat1, lng1, lat2, lng2) {
+    const R = 6371000;
+    const toRad = (deg) => (deg * Math.PI) / 180;
+    const dLat = toRad(lat2 - lat1);
+    const dLng = toRad(lng2 - lng1);
+    const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function getOfficeGeoConfig() {
+    return {
+      lat: parseFloat(state.settings.kantor_lat || '-6.9922'),
+      lng: parseFloat(state.settings.kantor_lng || '107.8275'),
+      radius: parseFloat(state.settings.kantor_radius_m || '100')
+    };
+  }
+
+  function getTodayScheduleEligibility() {
+    const today = CFG.todayStr();
+    const kelNo = CFG.getKelompokForDate(today);
+    const grp = CFG.OFFICIAL_GROUPS.find((g) => g.kelompok === kelNo);
+    const myName = String(state.user ? state.user.nama_lengkap : '').trim().toUpperCase();
+    const myId = String(state.user ? state.user.id : '');
+
+    // 1. Cek di jadwal database hari ini terlebih dahulu
+    const todayRows = state.jadwal.filter((j) => String(j.tanggal || '').slice(0, 10) === today);
+    let myEntry = todayRows.find((j) =>
+      (j.petugas_id && String(j.petugas_id) === myId) ||
+      String(j.petugas_nama || '').trim().toUpperCase() === myName
+    );
+
+    // 2. Fallback cek roster resmi hari ini jika jadwal hari ini belum disimpan manual
+    if (!myEntry && todayRows.length === 0 && grp) {
+      const m = grp.members.find((x) => x.nama.toUpperCase() === myName);
+      if (m) {
+        myEntry = { regu_kelompok: grp.label, petugas_nama: m.nama, jabatan_unit: m.jabatan, penanggung_jawab: grp.pj };
+      }
+    }
+
+    // Cari jadwal berikutnya jika hari ini tidak bertugas
+    let nextDate = '';
+    if (!myEntry) {
+      const future = state.jadwal
+        .filter((j) => String(j.tanggal || '').slice(0, 10) > today && (
+          (j.petugas_id && String(j.petugas_id) === myId) ||
+          String(j.petugas_nama || '').trim().toUpperCase() === myName
+        ))
+        .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
+      if (future.length) nextDate = String(future[0].tanggal).slice(0, 10);
+    }
+
+    const myTodayAbsen = state.absen.find((a) =>
+      String(a.tanggal || '').slice(0, 10) === today &&
+      (String(a.user_id) === myId || String(a.nama_petugas || '').trim().toUpperCase() === myName)
+    );
+
+    return {
+      today,
+      todayGroupLabel: grp ? grp.label : `Kelompok ${kelNo}`,
+      todayGroupPJ: grp ? grp.pj : '-',
+      eligible: Boolean(myEntry),
+      myEntry,
+      myTodayAbsen,
+      nextDate
+    };
+  }
+
+  function renderAbsenView() {
+    if (!state.user) return;
+    const elig = getTodayScheduleEligibility();
+    const office = getOfficeGeoConfig();
+
+    const banner = $('#absen-eligibility-banner');
+    const bannerText = $('#absen-eligibility-text');
+    const kelBadge = $('#absen-kelompok-badge');
+    const radiusPill = $('#absen-radius-pill');
+    const maxRadiusVal = $('#absen-max-radius-val');
+    const coordsText = $('#absen-coords-text');
+
+    if (kelBadge) kelBadge.textContent = elig.myEntry ? elig.myEntry.regu_kelompok : `Hari Ini: ${elig.todayGroupLabel}`;
+    if (radiusPill) radiusPill.textContent = `Radius: maks. ${office.radius} m`;
+    if (maxRadiusVal) maxRadiusVal.textContent = `${office.radius} m`;
+    if (coordsText) coordsText.textContent = `Titik Kantor ${state.settings.nama_instansi || 'Kecamatan Cikancung'}: ${office.lat.toFixed(6)}, ${office.lng.toFixed(6)} (batas ${office.radius} m)`;
+
+    if (elig.myTodayAbsen) {
+      banner.className = 'info-banner info-teal';
+      bannerText.innerHTML = `<strong>Sudah Absen Hadir Hari Ini ✓</strong> — Tercatat masuk pukul <strong>${REP.escHtml(elig.myTodayAbsen.waktu_masuk)} WIB</strong> (${REP.escHtml(elig.myTodayAbsen.jarak_meter)} m dari kantor).`;
+    } else if (elig.eligible) {
+      banner.className = 'info-banner info-teal';
+      bannerText.innerHTML = `<strong>Anda Terjadwal Piket Hari Ini (${REP.escHtml(elig.myEntry.regu_kelompok)}) ✓</strong> — Silakan pastikan GPS berada dalam radius <strong>${office.radius} m</strong> dari Kantor lalu ambil foto selfie kehadiran.`;
+    } else {
+      banner.className = 'info-banner info-amber';
+      bannerText.innerHTML = `<strong>Anda Tidak Terjadwal Piket Hari Ini.</strong> Hari ini adalah giliran <strong>${REP.escHtml(elig.todayGroupLabel)}</strong> (PJ: ${REP.escHtml(elig.todayGroupPJ)}).${elig.nextDate ? ` Jadwal piket Anda berikutnya: <strong>${REP.formatDateIndo(elig.nextDate)}</strong>.` : ''} Hanya petugas yang terjadwal hari ini yang dapat mengirim absen.`;
+    }
+
+    // Box sudah absen / tombol selesai piket
+    const alreadyBox = $('#absen-already-box');
+    const alreadyText = $('#absen-already-text');
+    const btnCheckout = $('#btn-checkout-my-absen');
+    if (elig.myTodayAbsen) {
+      alreadyBox.hidden = false;
+      alreadyText.innerHTML = elig.myTodayAbsen.waktu_pulang
+        ? `Kehadiran hari ini lengkap: Masuk <strong>${REP.escHtml(elig.myTodayAbsen.waktu_masuk)} WIB</strong> • Selesai <strong>${REP.escHtml(elig.myTodayAbsen.waktu_pulang)} WIB</strong>.`
+        : `Masuk pukul <strong>${REP.escHtml(elig.myTodayAbsen.waktu_masuk)} WIB</strong> • Status: <strong>${REP.escHtml(elig.myTodayAbsen.status)}</strong>.`;
+      btnCheckout.hidden = Boolean(elig.myTodayAbsen.waktu_pulang);
+      btnCheckout.dataset.absenId = elig.myTodayAbsen.id;
+    } else {
+      alreadyBox.hidden = true;
+    }
+
+    updateAbsenSubmitButtonState();
+    renderAbsenTable();
+  }
+
+  function updateAbsenSubmitButtonState() {
+    const elig = getTodayScheduleEligibility();
+    const office = getOfficeGeoConfig();
+    const btnSubmit = $('#btn-submit-absen');
+    const btnStartCam = $('#btn-start-selfie');
+    const withinRadius = Boolean(state.absenGps && state.absenGps.distance <= office.radius);
+
+    if (btnStartCam) btnStartCam.disabled = !elig.eligible || Boolean(elig.myTodayAbsen);
+    if (btnSubmit) {
+      const canSend = elig.eligible && !elig.myTodayAbsen && withinRadius && Boolean(state.selfiePhotoDataUrl);
+      btnSubmit.disabled = !canSend;
+      if (elig.myTodayAbsen) btnSubmit.textContent = 'Sudah Tercatat Hadir Hari Ini ✓';
+      else if (!elig.eligible) btnSubmit.textContent = 'Terkunci — Bukan Jadwal Piket Anda Hari Ini';
+      else if (!state.absenGps) btnSubmit.textContent = 'Menunggu Titik Lokasi GPS...';
+      else if (!withinRadius) btnSubmit.textContent = `Di Luar Radius (${state.absenGps.distance} m > ${office.radius} m)`;
+      else if (!state.selfiePhotoDataUrl) btnSubmit.textContent = 'Ambil Foto Selfie Terlebih Dahulu';
+      else btnSubmit.textContent = `Kirim Absen Hadir Piket (${state.absenGps.distance} m ✓)`;
+    }
+  }
+
+  function initOrUpdateAbsenMap() {
+    if (typeof L === 'undefined') return;
+    const mapEl = document.getElementById('absen-map');
+    if (!mapEl) return;
+    const office = getOfficeGeoConfig();
+
+    if (!state.absenMap) {
+      state.absenMap = L.map('absen-map', { zoomControl: true }).setView([office.lat, office.lng], 17);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap'
+      }).addTo(state.absenMap);
+      state.absenMapLayers = L.layerGroup().addTo(state.absenMap);
+    }
+
+    state.absenMapLayers.clearLayers();
+    // Marker Kantor + Lingkaran Radius 100 m
+    L.circle([office.lat, office.lng], {
+      radius: office.radius,
+      color: '#059669',
+      fillColor: '#10b981',
+      fillOpacity: 0.18,
+      weight: 2.5
+    }).addTo(state.absenMapLayers);
+
+    L.circleMarker([office.lat, office.lng], {
+      radius: 8,
+      color: '#064e3b',
+      fillColor: '#0f767c',
+      fillOpacity: 1,
+      weight: 2
+    }).bindPopup(`<strong>${REP.escHtml(state.settings.nama_instansi || 'Kantor Kecamatan Cikancung')}</strong><br/>Radius absen: ${office.radius} m`).addTo(state.absenMapLayers);
+
+    if (state.absenGps) {
+      const ok = state.absenGps.distance <= office.radius;
+      L.circleMarker([state.absenGps.lat, state.absenGps.lng], {
+        radius: 8,
+        color: ok ? '#065f46' : '#991b1b',
+        fillColor: ok ? '#22c55e' : '#ef4444',
+        fillOpacity: 1,
+        weight: 2
+      }).bindPopup(`Posisi Anda (${state.absenGps.distance} m dari kantor)`).addTo(state.absenMapLayers);
+
+      const bounds = L.latLngBounds([[office.lat, office.lng], [state.absenGps.lat, state.absenGps.lng]]);
+      state.absenMap.fitBounds(bounds.pad(0.35), { maxZoom: 17 });
+    } else {
+      state.absenMap.setView([office.lat, office.lng], 17);
+    }
+    setTimeout(() => state.absenMap && state.absenMap.invalidateSize(), 150);
+  }
+
+  function refreshAbsenGPS() {
+    const pill = $('#absen-gps-pill');
+    const badge = $('#absen-geo-status-badge');
+    const office = getOfficeGeoConfig();
+    if (!navigator.geolocation) {
+      if (pill) pill.textContent = 'GPS tidak didukung browser';
+      toast('Perangkat/browser tidak mendukung GPS Geolocation.', 'error');
+      return;
+    }
+    if (pill) pill.textContent = 'Mengukur GPS presisi...';
+    if (badge) { badge.className = 'badge badge-amber'; badge.textContent = 'Mencari GPS...'; }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy || 0);
+        const dist = Math.round(haversineMeters(lat, lng, office.lat, office.lng));
+        state.absenGps = { lat, lng, accuracy: acc, distance: dist };
+
+        const ok = dist <= office.radius;
+        if (pill) pill.textContent = ok ? `GPS: ${dist} m (Valid ✓)` : `GPS: ${dist} m (Di luar ${office.radius} m)`;
+        if (badge) {
+          badge.className = `badge ${ok ? 'badge-emerald' : 'badge-danger'}`;
+          badge.textContent = ok ? `Dalam Radius (${dist} m ✓)` : `Di Luar Radius (${dist} m)`;
+        }
+        if ($('#absen-distance-val')) $('#absen-distance-val').textContent = `${dist} m`;
+        if ($('#absen-accuracy-val')) $('#absen-accuracy-val').textContent = `±${acc} m`;
+        initOrUpdateAbsenMap();
+        updateAbsenSubmitButtonState();
+      },
+      (err) => {
+        if (pill) pill.textContent = 'GPS Gagal / Ditolak';
+        if (badge) { badge.className = 'badge badge-danger'; badge.textContent = 'GPS Tidak Aktif'; }
+        toast(`Gagal membaca GPS: ${err.message}. Izinkan akses lokasi pada browser Anda.`, 'error');
+        updateAbsenSubmitButtonState();
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
+
+  async function startSelfieCamera() {
+    stopSelfieCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+      state.selfieStream = stream;
+      const vid = $('#absen-video');
+      vid.srcObject = stream;
+      vid.hidden = false;
+      $('#absen-preview-img').hidden = true;
+      await vid.play();
+      $('#btn-snap-selfie').disabled = false;
+      $('#btn-retake-selfie').hidden = true;
+      $('#absen-cam-status').textContent = 'Kamera aktif! Hadap kamera lalu klik "Ambil Foto Selfie".';
+    } catch (err) {
+      toast(`Kamera selfie gagal dibuka: ${err.message}`, 'error');
+    }
+  }
+
+  function stopSelfieCamera() {
+    if (state.selfieStream) {
+      state.selfieStream.getTracks().forEach((t) => t.stop());
+      state.selfieStream = null;
+    }
+  }
+
+  function drawWatermarkedPhoto(sourceCanvas, lines) {
+    const ctx = sourceCanvas.getContext('2d');
+    const w = sourceCanvas.width;
+    const h = sourceCanvas.height;
+    const barH = Math.max(46, lines.length * 15 + 14);
+    ctx.fillStyle = 'rgba(6, 26, 30, 0.78)';
+    ctx.fillRect(0, h - barH, w, barH);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = 'bold 11px sans-serif';
+    lines.forEach((txt, idx) => {
+      ctx.fillStyle = idx === 0 ? '#fde68a' : '#ffffff';
+      ctx.fillText(txt, 10, h - barH + 15 + idx * 14);
+    });
+    return sourceCanvas.toDataURL('image/jpeg', 0.72);
+  }
+
+  function captureSelfiePhoto() {
+    const vid = $('#absen-video');
+    if (!vid || !vid.videoWidth) return;
+    const maxW = 420;
+    const scale = Math.min(1, maxW / vid.videoWidth);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(vid.videoWidth * scale);
+    canvas.height = Math.round(vid.videoHeight * scale);
+    const ctx = canvas.getContext('2d');
+    // Un-mirror capture agar teks watermark tidak terbalik
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+    const elig = getTodayScheduleEligibility();
+    const gpsLine = state.absenGps
+      ? `GPS: ${state.absenGps.lat.toFixed(5)}, ${state.absenGps.lng.toFixed(5)} (${state.absenGps.distance} m dari Kantor)`
+      : 'GPS: Menunggu koordinat';
+    const dataUrl = drawWatermarkedPhoto(canvas, [
+      `${state.user.nama_lengkap} • ${elig.myEntry ? elig.myEntry.regu_kelompok : elig.todayGroupLabel}`,
+      `${CFG.todayStr()} ${currentTimeHHMM()} WIB • ${state.settings.nama_instansi || 'KECAMATAN CIKANCUNG'}`,
+      gpsLine
+    ]);
+
+    state.selfiePhotoDataUrl = dataUrl;
+    stopSelfieCamera();
+    const prev = $('#absen-preview-img');
+    prev.src = dataUrl;
+    prev.hidden = false;
+    vid.hidden = true;
+    $('#btn-snap-selfie').disabled = true;
+    $('#btn-retake-selfie').hidden = false;
+    $('#absen-cam-status').textContent = 'Foto selfie siap! Klik "Kirim Absen Hadir Piket" di bawah.';
+    updateAbsenSubmitButtonState();
+  }
+
+  function renderAbsenTable() {
+    const fDate = $('#absen-filter-date') ? $('#absen-filter-date').value : '';
+    const q = ($('#absen-search') ? $('#absen-search').value : '').toLowerCase();
+    const isAdmin = state.user && state.user.role === 'Admin';
+
+    const list = (state.absen || []).filter((a) => {
+      if (fDate && String(a.tanggal || '').slice(0, 10) !== fDate) return false;
+      if (q) {
+        const hay = `${a.nama_petugas} ${a.kelompok} ${a.jabatan} ${a.catatan}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => String(b.tanggal + b.waktu_masuk).localeCompare(String(a.tanggal + a.waktu_masuk)));
+
+    const tbody = $('#tbody-absen');
+    if (!tbody) return;
+    tbody.innerHTML = list.length
+      ? list.map((a) => `
+        <tr>
+          <td>
+            ${a.foto_selfie
+              ? `<img class="thumb-photo" src="${a.foto_selfie}" alt="Selfie" data-preview-photo="${REP.escHtml(a.id)}" data-preview-type="absen" title="Klik untuk memperbesar selfie"/>`
+              : '<span class="muted">-</span>'}
+          </td>
+          <td>
+            <div class="cell-main">${REP.escHtml(a.tanggal)}</div>
+            <div class="cell-sub">Masuk: ${REP.escHtml(a.waktu_masuk)} • Pulang: ${REP.escHtml(a.waktu_pulang || '-')}</div>
+          </td>
+          <td>
+            <div class="cell-main">${REP.escHtml(a.nama_petugas)}</div>
+            <div class="cell-sub">${REP.escHtml(a.jabatan || 'STAFF')}</div>
+          </td>
+          <td><span class="badge badge-emerald">${REP.escHtml(a.kelompok)}</span></td>
+          <td>
+            <div class="cell-main">${REP.escHtml(a.jarak_meter)} m dari kantor</div>
+            ${a.lat && a.lng ? `<a class="gps-link-chip" href="https://www.google.com/maps?q=${encodeURIComponent(a.lat + ',' + a.lng)}" target="_blank" rel="noopener">📍 ${REP.escHtml(a.lat)}, ${REP.escHtml(a.lng)}</a>` : ''}
+          </td>
+          <td>
+            <span class="badge ${a.status === 'Selesai Piket' ? 'badge-blue' : 'badge-teal'}">${REP.escHtml(a.status)}</span>
+            ${a.catatan ? `<div class="cell-sub">${REP.escHtml(a.catatan)}</div>` : ''}
+          </td>
+          <td class="text-right">
+            <div class="action-btns">
+              ${isAdmin ? `<button type="button" class="btn btn-danger btn-xs" data-del-absen="${REP.escHtml(a.id)}">Hapus</button>` : '<span class="muted">-</span>'}
+            </div>
+          </td>
+        </tr>
+      `).join('')
+      : '<tr><td colspan="7" class="empty-state">Belum ada data kehadiran piket pada filter ini.</td></tr>';
+  }
+
+  /* ==========================================================================
+   * OUTSIDE-OFFICE INCIDENT PHOTO & GPS HELPERS
+   * ========================================================================== */
+  function syncPiketOutsideUI() {
+    const area = $('#piket-area').value;
+    const isOutside = area === 'Di Luar Kantor';
+    const box = $('#piket-outside-box');
+    const hint = $('#piket-outside-hint');
+    if (box) box.classList.toggle('required-active', isOutside);
+    if (hint) {
+      hint.innerHTML = isOutside
+        ? '<strong style="color:#92400e;">WAJIB DIISI:</strong> Laporan kejadian di luar kantor harus menyertakan <strong>Titik Lokasi GPS</strong> dan <strong>Foto Dokumentasi</strong>.'
+        : 'Opsional untuk kejadian di dalam kantor; <strong>wajib</strong> untuk kejadian di luar kantor.';
+    }
+    updatePiketMapsLink();
+  }
+
+  function updatePiketMapsLink() {
+    const lat = ($('#piket-gps-lat').value || '').trim();
+    const lng = ($('#piket-gps-lng').value || '').trim();
+    const link = $('#piket-maps-link');
+    if (!link) return;
+    if (lat && lng) {
+      link.href = `https://www.google.com/maps?q=${encodeURIComponent(lat + ',' + lng)}`;
+      link.textContent = 'Buka di Google Maps ↗';
+      link.style.pointerEvents = 'auto';
+      link.style.opacity = '1';
+    } else {
+      link.href = '#';
+      link.textContent = 'Belum ada titik GPS';
+      link.style.pointerEvents = 'none';
+      link.style.opacity = '0.5';
+    }
+  }
+
+  function compressAndWatermarkIncidentFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Format gambar tidak valid'));
+        img.onload = () => {
+          const maxW = 480;
+          const scale = Math.min(1, maxW / img.width);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          const lat = ($('#piket-gps-lat').value || '').trim();
+          const lng = ($('#piket-gps-lng').value || '').trim();
+          const lok = ($('#piket-lokasi').value || '').trim() || $('#piket-area').value;
+          const lines = [
+            `DOKUMENTASI PIKET • ${$('#piket-area').value.toUpperCase()}`,
+            `${$('#piket-tanggal').value || CFG.todayStr()} ${$('#piket-waktu').value || currentTimeHHMM()} WIB • ${lok.slice(0, 42)}`,
+            lat && lng ? `GPS: ${lat}, ${lng}` : (state.settings.nama_instansi || 'KECAMATAN CIKANCUNG')
+          ];
+          resolve(drawWatermarkedPhoto(canvas, lines));
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /* ==========================================================================
    * REPORTS VIEW
    * ========================================================================== */
   function getCurrentReportDataset() {
@@ -800,7 +1255,7 @@
       monthVal: $('#rep-month').value,
       customFrom: $('#rep-date-from').value,
       customTo: $('#rep-date-to').value,
-      data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal }
+      data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal, absen: state.absen }
     });
   }
 
@@ -894,6 +1349,9 @@
     const s = state.settings;
     $('#set-face-threshold').value = s.face_threshold || '0.45';
     $('#set-require-liveness').value = String(s.require_liveness || 'true');
+    $('#set-kantor-lat').value = s.kantor_lat || '-6.9922';
+    $('#set-kantor-lng').value = s.kantor_lng || '107.8275';
+    $('#set-kantor-radius').value = s.kantor_radius_m || '100';
     $('#set-pemda').value = s.pemerintah_daerah || '';
     $('#set-instansi').value = s.nama_instansi || '';
     $('#set-alamat').value = s.alamat_instansi || '';
@@ -1084,6 +1542,7 @@
     });
 
     // Dashboard Quick Actions
+    $('#qa-go-absen').addEventListener('click', () => navigateTo('absen'));
     $('#qa-add-piket').addEventListener('click', () => openPiketForm());
     $('#qa-add-tamu').addEventListener('click', () => openTamuForm());
     $('#qa-print-today').addEventListener('click', () => {
@@ -1091,9 +1550,114 @@
         moduleType: 'gabungan',
         period: 'harian',
         singleDate: CFG.todayStr(),
-        data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal }
+        data: { piket: state.piket, tamu: state.tamu, jadwal: state.jadwal, absen: state.absen }
       });
       REP.printOfficialReport(ds, state.settings, state.user);
+    });
+
+    // === DAFTAR HADIR (SELFIE + 100M GEOFENCING) ===
+    $('#btn-refresh-gps').addEventListener('click', refreshAbsenGPS);
+    $('#btn-start-selfie').addEventListener('click', startSelfieCamera);
+    $('#btn-snap-selfie').addEventListener('click', captureSelfiePhoto);
+    $('#btn-retake-selfie').addEventListener('click', () => {
+      state.selfiePhotoDataUrl = '';
+      startSelfieCamera();
+      updateAbsenSubmitButtonState();
+    });
+    $('#btn-submit-absen').addEventListener('click', async () => {
+      const elig = getTodayScheduleEligibility();
+      const office = getOfficeGeoConfig();
+      if (!elig.eligible) return toast('Anda tidak terjadwal piket hari ini.', 'error');
+      if (!state.absenGps || state.absenGps.distance > office.radius) {
+        return toast(`Anda berada di luar radius ${office.radius} meter dari Kantor Kecamatan Cikancung.`, 'error');
+      }
+      if (!state.selfiePhotoDataUrl) return toast('Ambil foto selfie terlebih dahulu.', 'error');
+
+      const btn = $('#btn-submit-absen');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan Kehadiran...';
+      try {
+        const res = await API.call('create_absen', {
+          kelompok: elig.myEntry.regu_kelompok,
+          lat: state.absenGps.lat,
+          lng: state.absenGps.lng,
+          jarak_meter: state.absenGps.distance,
+          akurasi_gps: state.absenGps.accuracy,
+          foto_selfie: state.selfiePhotoDataUrl,
+          catatan: $('#absen-catatan').value.trim()
+        });
+        if (!res.ok) {
+          toast(res.error || 'Gagal menyimpan absen.', 'error');
+          updateAbsenSubmitButtonState();
+          return;
+        }
+        state.selfiePhotoDataUrl = '';
+        $('#absen-catatan').value = '';
+        toast('Absen kehadiran selfie berhasil tercatat!', 'success');
+        await enterApp();
+      } catch (err) {
+        toast(err.message, 'error');
+        updateAbsenSubmitButtonState();
+      }
+    });
+    $('#btn-checkout-my-absen').addEventListener('click', async (e) => {
+      const id = e.currentTarget.dataset.absenId;
+      if (!id) return;
+      const res = await API.call('checkout_absen', { id });
+      if (!res.ok) return toast(res.error, 'error');
+      toast('Waktu selesai piket berhasil dicatat.', 'success');
+      await enterApp();
+    });
+    ['absen-filter-date', 'absen-search'].forEach((id) => {
+      document.getElementById(id).addEventListener('input', renderAbsenTable);
+      document.getElementById(id).addEventListener('change', renderAbsenTable);
+    });
+
+    // === BUKU PIKET (TERMASUK GPS & FOTO KEJADIAN LUAR KANTOR) ===
+    $('#piket-area').addEventListener('change', syncPiketOutsideUI);
+    $('#piket-gps-lat').addEventListener('input', updatePiketMapsLink);
+    $('#piket-gps-lng').addEventListener('input', updatePiketMapsLink);
+    $('#btn-piket-get-gps').addEventListener('click', () => {
+      if (!navigator.geolocation) return toast('Perangkat tidak mendukung GPS.', 'error');
+      const btn = $('#btn-piket-get-gps');
+      btn.disabled = true;
+      btn.textContent = 'Mencari GPS...';
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          $('#piket-gps-lat').value = pos.coords.latitude.toFixed(6);
+          $('#piket-gps-lng').value = pos.coords.longitude.toFixed(6);
+          updatePiketMapsLink();
+          toast(`Titik lokasi GPS tercatat (±${Math.round(pos.coords.accuracy)} m).`, 'success');
+          btn.disabled = false;
+          btn.textContent = 'Ambil Titik Lokasi GPS';
+        },
+        (err) => {
+          toast(`Gagal mengambil GPS: ${err.message}`, 'error');
+          btn.disabled = false;
+          btn.textContent = 'Ambil Titik Lokasi GPS';
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+    $('#piket-foto-input').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressAndWatermarkIncidentFile(file);
+        state.piketPhotoDataUrl = dataUrl;
+        $('#piket-foto-preview').src = dataUrl;
+        $('#piket-foto-preview-wrap').hidden = false;
+        $('#btn-piket-clear-foto').hidden = false;
+        $('#piket-foto-info').textContent = `Foto siap diunggah (${Math.round(dataUrl.length / 1024)} KB, ber-watermark GPS & waktu)`;
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    $('#btn-piket-clear-foto').addEventListener('click', () => {
+      state.piketPhotoDataUrl = '';
+      $('#piket-foto-input').value = '';
+      $('#piket-foto-preview-wrap').hidden = true;
+      $('#btn-piket-clear-foto').hidden = true;
     });
 
     // === BUKU PIKET ===
@@ -1106,6 +1670,17 @@
     $('#form-piket').addEventListener('submit', async (e) => {
       e.preventDefault();
       const id = $('#piket-id').value;
+      const area = $('#piket-area').value;
+      const gpsLat = $('#piket-gps-lat').value.trim();
+      const gpsLng = $('#piket-gps-lng').value.trim();
+      if (area === 'Di Luar Kantor') {
+        if (!gpsLat || !gpsLng) {
+          return toast('Kejadian di luar kantor wajib menyertakan Titik Lokasi GPS (klik "Ambil Titik Lokasi GPS").', 'error');
+        }
+        if (!state.piketPhotoDataUrl) {
+          return toast('Kejadian di luar kantor wajib menyertakan Foto Dokumentasi.', 'error');
+        }
+      }
       const payload = {
         id,
         tanggal: $('#piket-tanggal').value,
@@ -1114,6 +1689,10 @@
         kategori: $('#piket-kategori').value,
         prioritas: $('#piket-prioritas').value,
         status: $('#piket-status').value,
+        area_kejadian: area,
+        gps_lat: gpsLat,
+        gps_lng: gpsLng,
+        foto_dokumentasi: state.piketPhotoDataUrl || '',
         lokasi: $('#piket-lokasi').value.trim(),
         unit_bidang: $('#piket-unit').value.trim(),
         uraian_kejadian: $('#piket-uraian').value.trim(),
@@ -1437,12 +2016,27 @@
       toast('Data berhasil direset ke kondisi awal.', 'success');
       await enterApp();
     });
+    $('#btn-set-office-gps-here').addEventListener('click', () => {
+      if (!navigator.geolocation) return toast('Perangkat tidak mendukung GPS.', 'error');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          $('#set-kantor-lat').value = pos.coords.latitude.toFixed(6);
+          $('#set-kantor-lng').value = pos.coords.longitude.toFixed(6);
+          toast('Koordinat GPS saat ini diisi! Klik "Simpan Pengaturan Instansi" untuk menyimpan.', 'success');
+        },
+        (err) => toast(`Gagal membaca GPS: ${err.message}`, 'error'),
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    });
     $('#form-app-settings').addEventListener('submit', async (e) => {
       e.preventDefault();
       const shifts = $('#set-shifts').value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       const payload = {
         face_threshold: $('#set-face-threshold').value,
         require_liveness: $('#set-require-liveness').value,
+        kantor_lat: $('#set-kantor-lat').value.trim() || '-6.9922',
+        kantor_lng: $('#set-kantor-lng').value.trim() || '107.8275',
+        kantor_radius_m: $('#set-kantor-radius').value.trim() || '100',
         pemerintah_daerah: $('#set-pemda').value.trim(),
         nama_instansi: $('#set-instansi').value.trim(),
         alamat_instansi: $('#set-alamat').value.trim(),
@@ -1464,12 +2058,42 @@
       toast('Pengaturan instansi & Face ID berhasil disimpan.', 'success');
     });
 
-    // === DELEGATED TABLE / LIST BUTTONS ===
+    // === DELEGATED TABLE / LIST BUTTONS & PHOTO LIGHTBOX ===
     document.addEventListener('click', async (e) => {
+      const thumb = e.target.closest('[data-preview-photo]');
+      if (thumb) {
+        const id = thumb.dataset.previewPhoto;
+        const type = thumb.dataset.previewType;
+        if (type === 'absen') {
+          const a = state.absen.find((x) => x.id === id);
+          if (a && a.foto_selfie) {
+            $('#photo-preview-title').textContent = `Foto Selfie Kehadiran — ${a.nama_petugas}`;
+            $('#photo-preview-img').src = a.foto_selfie;
+            $('#photo-preview-caption').textContent = `${a.tanggal} • Masuk ${a.waktu_masuk} WIB • ${a.kelompok} • Jarak ${a.jarak_meter} m (${a.lat}, ${a.lng})`;
+            openModal('modal-photo-preview');
+          }
+        } else if (type === 'piket') {
+          const p = state.piket.find((x) => x.id === id);
+          if (p && p.foto_dokumentasi) {
+            $('#photo-preview-title').textContent = `Dokumentasi Kejadian — ${p.kategori}`;
+            $('#photo-preview-img').src = p.foto_dokumentasi;
+            $('#photo-preview-caption').textContent = `${p.tanggal} ${p.waktu} WIB • ${p.area_kejadian || 'Di Dalam Kantor'} — ${p.lokasi}${p.gps_lat && p.gps_lng ? ` (GPS: ${p.gps_lat}, ${p.gps_lng})` : ''}`;
+            openModal('modal-photo-preview');
+          }
+        }
+        return;
+      }
+
       const btn = e.target.closest('button');
       if (!btn) return;
 
-      if (btn.dataset.pickMonth) {
+      if (btn.dataset.delAbsen) {
+        if (!confirm('Hapus data kehadiran ini?')) return;
+        const res = await API.call('delete_absen', { id: btn.dataset.delAbsen });
+        if (!res.ok) return toast(res.error, 'error');
+        toast('Data daftar hadir dihapus.', 'success');
+        await enterApp();
+      } else if (btn.dataset.pickMonth) {
         $('#jadwal-filter-month').value = btn.dataset.pickMonth;
         renderJadwalTable();
       } else if (btn.dataset.editPiket) {
@@ -1545,6 +2169,21 @@
     $('#piket-kategori').value = item ? item.kategori : CFG.KATEGORI_PIKET[0];
     $('#piket-prioritas').value = item ? item.prioritas : 'Sedang';
     $('#piket-status').value = item ? (item.status === 'Terverifikasi' ? 'Selesai' : item.status) : 'Dilaporkan';
+    $('#piket-area').value = item ? (item.area_kejadian || 'Di Dalam Kantor') : 'Di Dalam Kantor';
+    $('#piket-gps-lat').value = item ? (item.gps_lat || '') : '';
+    $('#piket-gps-lng').value = item ? (item.gps_lng || '') : '';
+    state.piketPhotoDataUrl = item ? (item.foto_dokumentasi || '') : '';
+    $('#piket-foto-input').value = '';
+    if (state.piketPhotoDataUrl) {
+      $('#piket-foto-preview').src = state.piketPhotoDataUrl;
+      $('#piket-foto-preview-wrap').hidden = false;
+      $('#btn-piket-clear-foto').hidden = false;
+      $('#piket-foto-info').textContent = 'Foto dokumentasi tersimpan';
+    } else {
+      $('#piket-foto-preview-wrap').hidden = true;
+      $('#btn-piket-clear-foto').hidden = true;
+    }
+    syncPiketOutsideUI();
     $('#piket-lokasi').value = item ? item.lokasi : '';
     $('#piket-unit').value = item ? item.unit_bidang : (state.user ? state.user.unit_bidang : '');
     $('#piket-uraian').value = item ? item.uraian_kejadian : '';

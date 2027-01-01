@@ -22,6 +22,7 @@ const SHEETS = {
   PIKET: 'Buku_Piket',
   TAMU: 'Buku_Tamu',
   JADWAL: 'Jadwal_Piket',
+  ABSEN: 'Daftar_Hadir',
   USERS: 'Pengguna',
   SETTINGS: 'Pengaturan',
   LOGS: 'Audit_Logs'
@@ -32,7 +33,8 @@ const HEADERS = {
     'id', 'tanggal', 'waktu', 'shift', 'petugas_id', 'petugas_nama',
     'unit_bidang', 'kategori', 'prioritas', 'lokasi', 'uraian_kejadian',
     'tindak_lanjut', 'status', 'verifikasi_oleh', 'verifikasi_waktu',
-    'catatan_pj', 'created_at', 'updated_at'
+    'catatan_pj', 'created_at', 'updated_at',
+    'area_kejadian', 'gps_lat', 'gps_lng', 'foto_dokumentasi'
   ],
   Buku_Tamu: [
     'id', 'tanggal', 'jam_masuk', 'jam_keluar', 'nama_tamu', 'instansi_asal',
@@ -43,6 +45,11 @@ const HEADERS = {
     'id', 'tanggal', 'hari', 'shift', 'regu_kelompok', 'petugas_nama',
     'petugas_id', 'jabatan_unit', 'penanggung_jawab', 'status_tugas',
     'keterangan', 'meta_json', 'created_at', 'updated_at'
+  ],
+  Daftar_Hadir: [
+    'id', 'tanggal', 'waktu_masuk', 'waktu_pulang', 'kelompok', 'user_id',
+    'nama_petugas', 'jabatan', 'lat', 'lng', 'jarak_meter', 'akurasi_gps',
+    'foto_selfie', 'status', 'catatan', 'created_at', 'updated_at'
   ],
   Pengguna: [
     'id', 'username', 'nama_lengkap', 'nip', 'jabatan', 'unit_bidang',
@@ -61,13 +68,26 @@ const DEFAULT_SETTINGS = {
   alamat_instansi: 'Jl. Raya Cikancung No. 1, Kec. Cikancung, Kab. Bandung, Jawa Barat',
   telepon_instansi: '(022) 794xxxx | kec.cikancung@bandungkab.go.id',
   motto: 'Bandung BEDAS — Bangkit, Edukatif, Dinamis, Agamis, Sejahtera',
-  nama_pimpinan: 'Camat Cikancung',
+  nama_pimpinan: 'AL AZHAR',
   jabatan_pimpinan: 'CAMAT CIKANCUNG',
-  nip_pimpinan: 'NIP. -',
+  nip_pimpinan: 'NIP. 19710526 200701 1 006',
+  nama_kaunit: 'TATANG SUARSA, S.PD',
+  jabatan_kaunit: 'KAUNIT POL PP CIKANCUNG',
+  nip_kaunit: 'NIP. 19711127 199403 1 004',
+  kantor_lat: '-6.9922',
+  kantor_lng: '107.8275',
+  kantor_radius_m: '100',
   face_threshold: '0.45',
   require_liveness: 'true',
-  shift_list_json: JSON.stringify(['Pagi (07:30 - 14:00)', 'Siang (14:00 - 20:00)', 'Malam (20:00 - 07:30)', 'Piket Harian (08:00 - 16:00)']),
-  jadwal_schema_note: 'Format standar (dapat disesuaikan saat format jadwal resmi diberikan)'
+  shift_list_json: JSON.stringify([
+    'Kelompok 1 (PJ: BONDOD SANTOSO, S.IP)',
+    'Kelompok 2 (PJ: MUTIA, SE)',
+    'Kelompok 3 (PJ: PIPIT PUJIATI SOBARI, S.Sos, M.M)',
+    'Kelompok 4 (PJ: IMAS MASITOH S)',
+    'Kelompok 5 (PJ: DEDY CAHYADI, S.IP, M.M)',
+    'Kelompok 6 (PJ: TATANG SUARSA, S.PD)'
+  ]),
+  jadwal_schema_note: 'Format Resmi 6 Kelompok Kecamatan Cikancung (Siklus 6 Hari)'
 };
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 jam
@@ -91,6 +111,18 @@ function setupSpreadsheet() {
         .setFontWeight('bold')
         .setHorizontalAlignment('center');
       sheet.setFrozenRows(1);
+    } else {
+      // Auto-migrasi: tambahkan kolom header baru di kanan jika sheet lama belum memilikinya
+      const existingHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+      const missing = headers.filter(function (h) { return existingHeaders.indexOf(h) < 0; });
+      if (missing.length > 0) {
+        const startCol = existingHeaders.length + 1;
+        sheet.getRange(1, startCol, 1, missing.length).setValues([missing])
+          .setBackground('#0f3d3e')
+          .setFontColor('#ffffff')
+          .setFontWeight('bold')
+          .setHorizontalAlignment('center');
+      }
     }
   });
 
@@ -219,6 +251,14 @@ function doPost(e) {
         return jsonResponse_(handleUpdateJadwal_(currentUser, payload));
       case 'delete_jadwal':
         return jsonResponse_(handleDeleteJadwal_(currentUser, payload));
+
+      // --- DAFTAR HADIR (ABSEN SELFIE + GEOFENCING 100M) ---
+      case 'create_absen':
+        return jsonResponse_(handleCreateAbsen_(currentUser, payload));
+      case 'checkout_absen':
+        return jsonResponse_(handleCheckoutAbsen_(currentUser, payload));
+      case 'delete_absen':
+        return jsonResponse_(handleDeleteAbsen_(currentUser, payload));
 
       // --- MANAJEMEN PENGGUNA & WAJAH ---
       case 'list_users':
@@ -428,6 +468,7 @@ function handleGetAllData_(user) {
   const piket = readSheetAsObjects_(SHEETS.PIKET);
   const tamu = readSheetAsObjects_(SHEETS.TAMU);
   const jadwal = readSheetAsObjects_(SHEETS.JADWAL);
+  const absen = readSheetAsObjects_(SHEETS.ABSEN);
   const settings = getSettingsMap_();
 
   const result = {
@@ -436,6 +477,7 @@ function handleGetAllData_(user) {
     piket: piket,
     tamu: tamu,
     jadwal: jadwal,
+    absen: absen,
     settings: settings,
     usersSummary: readSheetAsObjects_(SHEETS.USERS).map(safeUser_)
   };
@@ -471,7 +513,11 @@ function handleCreatePiket_(user, payload) {
     verifikasi_waktu: '',
     catatan_pj: '',
     created_at: now,
-    updated_at: now
+    updated_at: now,
+    area_kejadian: String(payload.area_kejadian || 'Di Dalam Kantor'),
+    gps_lat: payload.gps_lat !== undefined && payload.gps_lat !== null ? String(payload.gps_lat) : '',
+    gps_lng: payload.gps_lng !== undefined && payload.gps_lng !== null ? String(payload.gps_lng) : '',
+    foto_dokumentasi: String(payload.foto_dokumentasi || '').slice(0, 48000)
   };
 
   if (!item.uraian_kejadian) {
@@ -513,6 +559,10 @@ function handleUpdatePiket_(user, payload) {
     uraian_kejadian: payload.uraian_kejadian !== undefined ? String(payload.uraian_kejadian) : existing.uraian_kejadian,
     tindak_lanjut: payload.tindak_lanjut !== undefined ? String(payload.tindak_lanjut) : existing.tindak_lanjut,
     status: payload.status !== undefined ? String(payload.status) : existing.status,
+    area_kejadian: payload.area_kejadian !== undefined ? String(payload.area_kejadian) : (existing.area_kejadian || 'Di Dalam Kantor'),
+    gps_lat: payload.gps_lat !== undefined ? String(payload.gps_lat) : (existing.gps_lat || ''),
+    gps_lng: payload.gps_lng !== undefined ? String(payload.gps_lng) : (existing.gps_lng || ''),
+    foto_dokumentasi: payload.foto_dokumentasi !== undefined ? String(payload.foto_dokumentasi).slice(0, 48000) : (existing.foto_dokumentasi || ''),
     updated_at: nowIso_()
   };
 
@@ -709,6 +759,123 @@ function handleDeleteJadwal_(user, payload) {
   return { ok: true, id: payload.id };
 }
 
+/* ============================================================================
+ * DAFTAR HADIR PIKET (ABSEN SELFIE + GEOFENCING 100M + VALIDASI JADWAL HARI INI)
+ * ============================================================================ */
+
+function haversineMeters_(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = function (deg) { return (deg * Math.PI) / 180; };
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function handleCreateAbsen_(user, payload) {
+  const today = todayStr_();
+  const settings = getSettingsMap_();
+  const kantorLat = parseFloat(settings.kantor_lat || '-6.9922');
+  const kantorLng = parseFloat(settings.kantor_lng || '107.8275');
+  const maxRadius = parseFloat(settings.kantor_radius_m || '100');
+
+  // 1. Validasi apakah user terjadwal piket hari ini
+  const jadwalToday = readSheetAsObjects_(SHEETS.JADWAL).filter(function (j) {
+    return String(j.tanggal || '').slice(0, 10) === today;
+  });
+  const mySchedule = jadwalToday.find(function (j) {
+    const byId = j.petugas_id && String(j.petugas_id) === String(user.id);
+    const byName = String(j.petugas_nama || '').trim().toUpperCase() === String(user.nama_lengkap || '').trim().toUpperCase();
+    return byId || byName;
+  });
+  if (!mySchedule) {
+    return { ok: false, error: 'Anda tidak terdaftar pada jadwal piket hari ini (' + today + '). Hanya petugas yang terjadwal hari ini yang berhak absen kehadiran.' };
+  }
+
+  // 2. Cek apakah sudah absen masuk hari ini
+  const existingAbsen = readSheetAsObjects_(SHEETS.ABSEN).find(function (a) {
+    return String(a.tanggal || '').slice(0, 10) === today && String(a.user_id) === String(user.id);
+  });
+  if (existingAbsen) {
+    return { ok: false, error: 'Anda sudah tercatat hadir piket hari ini pada pukul ' + existingAbsen.waktu_masuk + ' WIB.' };
+  }
+
+  // 3. Validasi GPS & Radius 100 Meter di sisi server
+  const lat = parseFloat(payload.lat);
+  const lng = parseFloat(payload.lng);
+  if (isNaN(lat) || isNaN(lng)) {
+    return { ok: false, error: 'Titik koordinat GPS tidak valid. Aktifkan lokasi/GPS perangkat Anda.' };
+  }
+  const dist = Math.round(haversineMeters_(lat, lng, kantorLat, kantorLng));
+  if (dist > maxRadius) {
+    return { ok: false, error: 'Posisi Anda berada ' + dist + ' meter dari Kantor Kecamatan Cikancung (melebihi batas radius ' + maxRadius + ' meter).' };
+  }
+
+  // 4. Wajib foto selfie
+  const foto = String(payload.foto_selfie || '');
+  if (!foto || foto.indexOf('data:image/') !== 0) {
+    return { ok: false, error: 'Foto selfie kehadiran wajib diambil terlebih dahulu.' };
+  }
+
+  const now = nowIso_();
+  const item = {
+    id: generateId_('ABS'),
+    tanggal: today,
+    waktu_masuk: timeStr_(),
+    waktu_pulang: '',
+    kelompok: String(mySchedule.regu_kelompok || payload.kelompok || '-'),
+    user_id: user.id,
+    nama_petugas: user.nama_lengkap,
+    jabatan: String(user.jabatan || mySchedule.jabatan_unit || 'STAFF'),
+    lat: String(lat.toFixed(6)),
+    lng: String(lng.toFixed(6)),
+    jarak_meter: dist,
+    akurasi_gps: Math.round(Number(payload.akurasi_gps || 0)),
+    foto_selfie: foto.slice(0, 48000),
+    status: 'Hadir',
+    catatan: String(payload.catatan || '').trim(),
+    created_at: now,
+    updated_at: now
+  };
+
+  appendObject_(SHEETS.ABSEN, item);
+  // Sinkronkan juga status tugas pada baris Jadwal_Piket hari ini menjadi "Hadir / Bertugas"
+  try {
+    updateObjectById_(SHEETS.JADWAL, mySchedule.id, { status_tugas: 'Hadir / Bertugas', updated_at: now });
+  } catch (ignore) {}
+
+  logActivity_(user, 'ABSEN_MASUK', 'Daftar_Hadir', 'Absen hadir selfie (' + item.kelompok + ', jarak ' + dist + 'm dari kantor)', 'SELFIE_GPS');
+  return { ok: true, item: item };
+}
+
+function handleCheckoutAbsen_(user, payload) {
+  const existing = findObjectById_(SHEETS.ABSEN, payload.id);
+  if (!existing) return { ok: false, error: 'Data daftar hadir tidak ditemukan.' };
+  if (user.role !== 'Admin' && String(existing.user_id) !== String(user.id)) {
+    return { ok: false, error: 'Anda hanya dapat mencatat selesai piket untuk akun sendiri.' };
+  }
+  const now = nowIso_();
+  const updated = updateObjectById_(SHEETS.ABSEN, existing.id, {
+    waktu_pulang: timeStr_(),
+    status: 'Selesai Piket',
+    updated_at: now
+  });
+  logActivity_(user, 'ABSEN_PULANG', 'Daftar_Hadir', 'Selesai piket: ' + existing.nama_petugas, 'SESSION');
+  return { ok: true, item: updated };
+}
+
+function handleDeleteAbsen_(user, payload) {
+  if (user.role !== 'Admin') {
+    return { ok: false, error: 'Hanya Admin yang dapat menghapus data daftar hadir.' };
+  }
+  const deleted = deleteObjectById_(SHEETS.ABSEN, payload.id);
+  if (!deleted) return { ok: false, error: 'Data daftar hadir tidak ditemukan.' };
+  logActivity_(user, 'DELETE', 'Daftar_Hadir', 'Menghapus absen ' + payload.id, 'SESSION');
+  return { ok: true, id: payload.id };
+}
+
 function buildJadwalRecord_(payload, now) {
   return {
     id: generateId_('JDW'),
@@ -901,8 +1068,14 @@ function canManageSchedule_(user) {
 
 function ensureSheetsExist_() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (!ss.getSheetByName(SHEETS.PIKET) || !ss.getSheetByName(SHEETS.USERS)) {
+  if (!ss.getSheetByName(SHEETS.PIKET) || !ss.getSheetByName(SHEETS.USERS) || !ss.getSheetByName(SHEETS.ABSEN)) {
     setupSpreadsheet();
+  } else {
+    // Pastikan kolom baru Buku_Piket juga otomatis ditambahkan bila belum ada
+    const pSheet = ss.getSheetByName(SHEETS.PIKET);
+    if (pSheet.getLastColumn() < HEADERS.Buku_Piket.length) {
+      setupSpreadsheet();
+    }
   }
 }
 
