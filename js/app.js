@@ -19,6 +19,7 @@
     users: [],
     logs: [],
     activeView: 'dashboard',
+    jadwalMode: 'matrix',
     faceLoginController: null,
     faceEnrollController: null,
     enrollTargetUser: null,
@@ -421,7 +422,19 @@
     const tamuToday = state.tamu.filter((t) => String(t.tanggal).slice(0, 10) === today);
     const tamuActive = state.tamu.filter((t) => t.status === 'Berkunjung');
 
-    const jadwalToday = state.jadwal.filter((j) => String(j.tanggal).slice(0, 10) === today);
+    const today = CFG.todayStr();
+    const kelToday = CFG.getKelompokForDate(today);
+    const grpToday = CFG.OFFICIAL_GROUPS.find((g) => g.kelompok === kelToday);
+    const jadwalTodaySaved = state.jadwal.filter((j) => String(j.tanggal).slice(0, 10) === today);
+    const jadwalToday = jadwalTodaySaved.length
+      ? jadwalTodaySaved
+      : (grpToday ? grpToday.members.map((m) => ({
+          petugas_nama: m.nama,
+          jabatan_unit: m.jabatan,
+          regu_kelompok: grpToday.label,
+          penanggung_jawab: grpToday.pj,
+          status_tugas: 'Terjadwal'
+        })) : []);
 
     $('#kpi-piket-today').textContent = piketToday.length;
     $('#kpi-piket-month').textContent = `${piketMonth.length} kejadian bulan ini`;
@@ -461,21 +474,19 @@
       `).join('')
       : '<div class="empty-state">Belum ada catatan kejadian piket.</div>';
 
-    // Jadwal Piket Hari Ini
+    // Jadwal Piket Hari Ini (Kelompok Aktif)
     $('#dash-today-jadwal').innerHTML = jadwalToday.length
-      ? jadwalToday.map((j) => `
-        <div class="list-item">
+      ? `
+        <div class="list-item" style="background:#f2faf3; border-color:#86efac;">
           <div class="list-item-top">
-            <span class="list-item-title">${REP.escHtml(j.petugas_nama)}</span>
-            <span class="badge badge-teal">${REP.escHtml(j.shift)}</span>
+            <span class="list-item-title">${REP.escHtml(jadwalToday[0].regu_kelompok || `Kelompok ${kelToday}`)}</span>
+            <span class="badge badge-emerald">PJ: ${REP.escHtml(jadwalToday[0].penanggung_jawab || '-')}</span>
           </div>
           <div class="list-item-meta">
-            <span>Regu: ${REP.escHtml(j.regu_kelompok)}</span>
-            <span>PJ: ${REP.escHtml(j.penanggung_jawab)}</span>
-            <span>Status: <strong>${REP.escHtml(j.status_tugas)}</strong></span>
+            ${jadwalToday.map((j) => `<span>• <strong>${REP.escHtml(j.petugas_nama)}</strong> (${REP.escHtml(j.jabatan_unit || 'STAFF')})</span>`).join('')}
           </div>
         </div>
-      `).join('')
+      `
       : '<div class="empty-state">Belum ada jadwal piket terdaftar untuk hari ini.</div>';
 
     // Tamu Sedang Berkunjung
@@ -616,11 +627,42 @@
   }
 
   function renderJadwalTable() {
-    const monthVal = $('#jadwal-filter-month').value;
+    const monthVal = $('#jadwal-filter-month').value || CFG.todayStr().slice(0, 7);
     const q = ($('#jadwal-search').value || '').toLowerCase();
     const onlyMine = $('#jadwal-only-mine').checked;
     const canManage = state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab';
 
+    // 1. Render Matriks Resmi (1..31 hijau seperti dokumen Kecamatan Cikancung)
+    const matrixWrap = $('#jadwal-matrix-wrap');
+    const listWrap = $('#jadwal-list-wrap');
+    if (matrixWrap && listWrap) {
+      matrixWrap.hidden = state.jadwalMode !== 'matrix';
+      listWrap.hidden = state.jadwalMode !== 'list';
+    }
+
+    const monthLabelEl = $('#jadwal-matrix-month-label');
+    if (monthLabelEl) monthLabelEl.textContent = `BULAN ${REP.formatMonthIndo(monthVal).toUpperCase()}`;
+
+    const matrixTable = $('#jadwal-matrix-table');
+    if (matrixTable) {
+      matrixTable.innerHTML = REP.buildScheduleMatrixHTML(monthVal, state.jadwal, {
+        isPrint: false,
+        search: q,
+        onlyMineName: onlyMine ? state.user.nama_lengkap : ''
+      });
+    }
+
+    // Perbarui nama pejabat penandatangan di bawah Matriks
+    const s = state.settings;
+    if ($('#matrix-camat-jabatan')) $('#matrix-camat-jabatan').innerHTML = `<strong>${REP.escHtml(s.jabatan_pimpinan || 'CAMAT CIKANCUNG')}</strong>`;
+    if ($('#matrix-camat-nama')) $('#matrix-camat-nama').textContent = s.nama_pimpinan || 'AL AZHAR';
+    if ($('#matrix-camat-nip')) $('#matrix-camat-nip').textContent = s.nip_pimpinan || 'NIP. 19710526 200701 1 006';
+    if ($('#matrix-kaunit-jabatan')) $('#matrix-kaunit-jabatan').innerHTML = `<strong>${REP.escHtml(s.jabatan_kaunit || 'KAUNIT POL PP CIKANCUNG')}</strong>`;
+    if ($('#matrix-kaunit-nama')) $('#matrix-kaunit-nama').textContent = s.nama_kaunit || 'TATANG SUARSA, S.PD';
+    if ($('#matrix-kaunit-nip')) $('#matrix-kaunit-nip').textContent = s.nip_kaunit || 'NIP. 19711127 199403 1 004';
+    if ($('#matrix-sign-date')) $('#matrix-sign-date').textContent = `Cikancung, ${REP.formatDateIndo(CFG.todayStr())}`;
+
+    // 2. Render Daftar Harian
     const filtered = state.jadwal.filter((j) => {
       if (monthVal && String(j.tanggal || '').slice(0, 7) !== monthVal) return false;
       if (onlyMine) {
@@ -633,7 +675,7 @@
         if (!hay.includes(q)) return false;
       }
       return true;
-    }).sort((a, b) => String(a.tanggal + a.shift).localeCompare(String(b.tanggal + b.shift)));
+    }).sort((a, b) => String(a.tanggal + a.regu_kelompok + a.petugas_nama).localeCompare(String(b.tanggal + b.regu_kelompok + b.petugas_nama)));
 
     $('#tbody-jadwal').innerHTML = filtered.length
       ? filtered.map((j) => `
@@ -642,8 +684,7 @@
             <div class="cell-main">${REP.escHtml(j.tanggal)}</div>
             <div class="cell-sub">${REP.escHtml(j.hari || CFG.getDayNameId(j.tanggal))}</div>
           </td>
-          <td><span class="badge badge-teal">${REP.escHtml(j.shift)}</span></td>
-          <td><strong>${REP.escHtml(j.regu_kelompok)}</strong></td>
+          <td><span class="badge badge-emerald">${REP.escHtml(j.regu_kelompok)}</span></td>
           <td><div class="cell-main">${REP.escHtml(j.petugas_nama)}</div></td>
           <td>${REP.escHtml(j.jabatan_unit || '-')}</td>
           <td>${REP.escHtml(j.penanggung_jawab || '-')}</td>
@@ -661,7 +702,7 @@
           </td>
         </tr>
       `).join('')
-      : '<tr><td colspan="8" class="empty-state">Belum ada jadwal piket pada filter ini.</td></tr>';
+      : '<tr><td colspan="7" class="empty-state">Belum ada entri harian tersimpan di database untuk bulan ini. Klik "Generate Rotasi Bulan Ini" untuk menyimpan ke Google Spreadsheet.</td></tr>';
   }
 
   function renderUsersTable() {
@@ -822,9 +863,12 @@
     $('#set-alamat').value = s.alamat_instansi || '';
     $('#set-telepon').value = s.telepon_instansi || '';
     $('#set-motto').value = s.motto || '';
-    $('#set-pimpinan-jabatan').value = s.jabatan_pimpinan || '';
-    $('#set-pimpinan-nama').value = s.nama_pimpinan || '';
-    $('#set-pimpinan-nip').value = s.nip_pimpinan || '';
+    $('#set-pimpinan-jabatan').value = s.jabatan_pimpinan || 'CAMAT CIKANCUNG';
+    $('#set-pimpinan-nama').value = s.nama_pimpinan || 'AL AZHAR';
+    $('#set-pimpinan-nip').value = s.nip_pimpinan || 'NIP. 19710526 200701 1 006';
+    $('#set-kaunit-jabatan').value = s.jabatan_kaunit || 'KAUNIT POL PP CIKANCUNG';
+    $('#set-kaunit-nama').value = s.nama_kaunit || 'TATANG SUARSA, S.PD';
+    $('#set-kaunit-nip').value = s.nip_kaunit || 'NIP. 19711127 199403 1 004';
     $('#set-shifts').value = getShiftList().join('\n');
     updateConnectionIndicators();
   }
@@ -1095,6 +1139,45 @@
 
     // === JADWAL PIKET ===
     $('#btn-add-jadwal').addEventListener('click', () => openJadwalForm());
+    $('#btn-print-jadwal-matrix').addEventListener('click', () => {
+      const m = $('#jadwal-filter-month').value || CFG.todayStr().slice(0, 7);
+      REP.printOfficialScheduleMatrix(m, state.jadwal, state.settings);
+    });
+    $$('[data-jadwal-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.jadwalMode = btn.dataset.jadwalMode;
+        $$('[data-jadwal-mode]').forEach((b) => b.classList.toggle('active', b.dataset.jadwalMode === state.jadwalMode));
+        renderJadwalTable();
+      });
+    });
+    $('#btn-generate-month-jadwal').addEventListener('click', async () => {
+      const monthVal = $('#jadwal-filter-month').value || CFG.todayStr().slice(0, 7);
+      const existingCount = state.jadwal.filter((j) => String(j.tanggal || '').slice(0, 7) === monthVal).length;
+      if (existingCount > 0) {
+        if (!confirm(`Bulan ${REP.formatMonthIndo(monthVal)} sudah memiliki ${existingCount} entri jadwal. Tetap tambahkan rotasi penuh?`)) return;
+      }
+      const items = CFG.generateMonthlyScheduleItems(monthVal);
+      const btn = $('#btn-generate-month-jadwal');
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan ke Spreadsheet...';
+      try {
+        // Kirim bertahap per 35 baris agar cepat & aman terhadap batas waktu Apps Script
+        let saved = 0;
+        for (let i = 0; i < items.length; i += 35) {
+          const chunk = items.slice(i, i + 35);
+          const res = await API.call('bulk_create_jadwal', { items: chunk });
+          if (!res.ok) throw new Error(res.error || 'Gagal menyimpan jadwal');
+          saved += res.count || chunk.length;
+        }
+        toast(`Berhasil membuat ${saved} entri jadwal rotasi 6 kelompok untuk ${REP.formatMonthIndo(monthVal)}!`, 'success');
+        await enterApp();
+      } catch (err) {
+        toast(`Gagal generate jadwal: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate Rotasi Bulan Ini';
+      }
+    });
     ['jadwal-filter-month', 'jadwal-search', 'jadwal-only-mine'].forEach((id) => {
       document.getElementById(id).addEventListener('input', renderJadwalTable);
       document.getElementById(id).addEventListener('change', renderJadwalTable);
@@ -1177,7 +1260,12 @@
       document.getElementById(id).addEventListener('change', renderReportPreview);
     });
     $('#btn-report-print').addEventListener('click', () => {
-      REP.printOfficialReport(getCurrentReportDataset(), state.settings, state.user);
+      const ds = getCurrentReportDataset();
+      if (ds.moduleType === 'jadwal' && $('#rep-period').value === 'bulanan') {
+        REP.printOfficialScheduleMatrix($('#rep-month').value || CFG.todayStr().slice(0, 7), state.jadwal, state.settings);
+      } else {
+        REP.printOfficialReport(ds, state.settings, state.user);
+      }
     });
     $('#btn-report-pdf-direct').addEventListener('click', () => {
       REP.downloadDirectPDF(getCurrentReportDataset(), state.settings, state.user);
@@ -1322,6 +1410,9 @@
         jabatan_pimpinan: $('#set-pimpinan-jabatan').value.trim(),
         nama_pimpinan: $('#set-pimpinan-nama').value.trim(),
         nip_pimpinan: $('#set-pimpinan-nip').value.trim(),
+        jabatan_kaunit: $('#set-kaunit-jabatan').value.trim(),
+        nama_kaunit: $('#set-kaunit-nama').value.trim(),
+        nip_kaunit: $('#set-kaunit-nip').value.trim(),
         shift_list_json: JSON.stringify(shifts.length ? shifts : getShiftList())
       };
       const res = await API.call('save_settings', payload);
@@ -1401,9 +1492,12 @@
     $('#form-piket').reset();
     $('#modal-piket-title').textContent = item ? 'Edit Catatan Buku Piket' : 'Catat Kejadian Buku Piket';
     $('#piket-id').value = item ? item.id : '';
-    $('#piket-tanggal').value = item ? item.tanggal : CFG.todayStr();
+    const tglVal = item ? item.tanggal : CFG.todayStr();
+    $('#piket-tanggal').value = tglVal;
     $('#piket-waktu').value = item ? item.waktu : currentTimeHHMM();
-    $('#piket-shift').value = item ? item.shift : getShiftList()[0];
+    const shifts = getShiftList();
+    const autoKelIdx = Math.max(0, Math.min(shifts.length - 1, CFG.getKelompokForDate(tglVal) - 1));
+    $('#piket-shift').value = item ? item.shift : (shifts[autoKelIdx] || shifts[0]);
     $('#piket-kategori').value = item ? item.kategori : CFG.KATEGORI_PIKET[0];
     $('#piket-prioritas').value = item ? item.prioritas : 'Sedang';
     $('#piket-status').value = item ? (item.status === 'Terverifikasi' ? 'Selesai' : item.status) : 'Dilaporkan';

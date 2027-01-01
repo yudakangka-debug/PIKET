@@ -1,5 +1,5 @@
 /**
- * SIPIKET — Konfigurasi Aplikasi, Skema Fleksibel & Data Demo Awal
+ * SIPIKET — Konfigurasi Aplikasi, Roster Resmi 6 Kelompok (37 Pegawai) & Rotasi Siklus 6 Hari
  * Pemerintah Kecamatan Cikancung, Kabupaten Bandung (Bandung BEDAS)
  */
 window.SIPIKET_CONFIG = (() => {
@@ -17,9 +17,98 @@ window.SIPIKET_CONFIG = (() => {
     'https://unpkg.com/@vladmandic/face-api@1.7.14/model'
   ];
 
+  // Tanggal acuan siklus 6 hari: 1 Januari 2027 = Kelompok 1
+  const ROTATION_ANCHOR_DATE = '2027-01-01';
+
+  /**
+   * Roster Resmi Karyawan Kantor Kecamatan Cikancung (6 Kelompok — 37 Pegawai)
+   * Baris pertama tiap kelompok = Penanggung Jawab (Kasi/Kasubag), lainnya = Petugas (STAFF)
+   */
+  const OFFICIAL_GROUPS = [
+    {
+      kelompok: 1,
+      label: 'Kelompok 1',
+      pj: 'BONDOD SANTOSO, S.IP',
+      members: [
+        { nama: 'BONDOD SANTOSO, S.IP', jabatan: 'KASI PEMERINTAHAN', role: 'Penanggung Jawab', username: 'bondod.santoso' },
+        { nama: 'URIP MAHMUDIN', jabatan: 'STAFF', role: 'Petugas', username: 'urip.mahmudin' },
+        { nama: 'ASEP JAJULI', jabatan: 'STAFF', role: 'Petugas', username: 'asep.jajuli' },
+        { nama: 'DIKI ROHMAT', jabatan: 'STAFF', role: 'Petugas', username: 'diki.rohmat' },
+        { nama: 'IYEP ROHIM', jabatan: 'STAFF', role: 'Petugas', username: 'iyep.rohim' },
+        { nama: 'ENDE YAYA', jabatan: 'STAFF', role: 'Petugas', username: 'ende.yaya' }
+      ]
+    },
+    {
+      kelompok: 2,
+      label: 'Kelompok 2',
+      pj: 'MUTIA, SE',
+      members: [
+        { nama: 'MUTIA, SE', jabatan: 'KASI PEMBERDAYAAN', role: 'Penanggung Jawab', username: 'mutia' },
+        { nama: 'HARIS MULYANA, S.H', jabatan: 'STAFF', role: 'Petugas', username: 'haris.mulyana' },
+        { nama: 'FIRMAN RUDIANSYAH', jabatan: 'STAFF', role: 'Petugas', username: 'firman.rudiansyah' },
+        { nama: 'UJANG HENDRA', jabatan: 'STAFF', role: 'Petugas', username: 'ujang.hendra' },
+        { nama: 'IRWAN WAHYUDIN', jabatan: 'STAFF', role: 'Petugas', username: 'irwan.wahyudin' },
+        { nama: 'DUDI ISKANDAR', jabatan: 'STAFF', role: 'Petugas', username: 'dudi.iskandar' }
+      ]
+    },
+    {
+      kelompok: 3,
+      label: 'Kelompok 3',
+      pj: 'PIPIT PUJIATI SOBARI, S.Sos, M.M',
+      members: [
+        { nama: 'PIPIT PUJIATI SOBARI, S.Sos, M.M', jabatan: 'KASUBAG UMPEG', role: 'Penanggung Jawab', username: 'pipit.pujiati' },
+        { nama: 'ASEP UUS KUSNADI', jabatan: 'STAFF', role: 'Petugas', username: 'asep.uus' },
+        { nama: 'YUDA ARIA KANGKA, SE', jabatan: 'STAFF', role: 'Petugas', username: 'yuda.aria' },
+        { nama: 'AAM AMRILAH', jabatan: 'STAFF', role: 'Petugas', username: 'aam.amrilah' },
+        { nama: 'GILANG PERKASA', jabatan: 'STAFF', role: 'Petugas', username: 'gilang.perkasa' },
+        { nama: 'TEDI KURNIADI', jabatan: 'STAFF', role: 'Petugas', username: 'tedi.kurniadi' }
+      ]
+    },
+    {
+      kelompok: 4,
+      label: 'Kelompok 4',
+      pj: 'IMAS MASITOH S',
+      members: [
+        { nama: 'IMAS MASITOH S', jabatan: 'KASUBAG KEUANGAN', role: 'Penanggung Jawab', username: 'imas.masitoh' },
+        { nama: 'KOMARUDIN', jabatan: 'STAFF', role: 'Petugas', username: 'komarudin' },
+        { nama: 'NENDAR ANDINI ANWAR, S.Ak', jabatan: 'STAFF', role: 'Petugas', username: 'nendar.andini' },
+        { nama: 'ADIT R CAHYANI', jabatan: 'STAFF', role: 'Petugas', username: 'adit.cahyani' },
+        { nama: 'JAJANG NURJAMAN', jabatan: 'STAFF', role: 'Petugas', username: 'jajang.nurjaman' },
+        { nama: 'CECEP WAHYU', jabatan: 'STAFF', role: 'Petugas', username: 'cecep.wahyu' }
+      ]
+    },
+    {
+      kelompok: 5,
+      label: 'Kelompok 5',
+      pj: 'DEDY CAHYADI, S.IP, M.M',
+      members: [
+        { nama: 'DEDY CAHYADI, S.IP, M.M', jabatan: 'KASI PEMBANGUNAN', role: 'Penanggung Jawab', username: 'dedy.cahyadi' },
+        { nama: 'RYANA RAHMAN', jabatan: 'STAFF', role: 'Petugas', username: 'ryana.rahman' },
+        { nama: 'ASEP LESMANA HUDA', jabatan: 'STAFF', role: 'Petugas', username: 'asep.lesmana' },
+        { nama: 'ABDUL HAQI, S.Pd', jabatan: 'STAFF', role: 'Petugas', username: 'abdul.haqi' },
+        { nama: 'WINDI ISWANTO, A.Md.', jabatan: 'STAFF', role: 'Petugas', username: 'windi.iswanto' },
+        { nama: 'ASEP SAEPUL BAHRI', jabatan: 'STAFF', role: 'Petugas', username: 'asep.saepul' }
+      ]
+    },
+    {
+      kelompok: 6,
+      label: 'Kelompok 6',
+      pj: 'TATANG SUARSA, S.PD',
+      members: [
+        { nama: 'TATANG SUARSA, S.PD', jabatan: 'KASI TRANTIB', role: 'Penanggung Jawab', username: 'tatang.suarsa' },
+        { nama: 'RIJAL GOZALI', jabatan: 'STAFF', role: 'Petugas', username: 'rijal.gozali' },
+        { nama: 'ILHAM AINUN NADZIB', jabatan: 'STAFF', role: 'Petugas', username: 'ilham.ainun' },
+        { nama: 'ASEP HERI PERMANA, SE', jabatan: 'STAFF', role: 'Petugas', username: 'asep.heri' },
+        { nama: 'RADEN SARIPUDIN', jabatan: 'STAFF', role: 'Petugas', username: 'raden.saripudin' },
+        { nama: 'IMAM ABU HASAN', jabatan: 'STAFF', role: 'Petugas', username: 'imam.abuhasan' },
+        { nama: 'WAWAN DIANA', jabatan: 'STAF', role: 'Petugas', username: 'wawan.diana' }
+      ]
+    }
+  ];
+
   const KATEGORI_PIKET = [
     'Pelayanan Publik',
-    'Keamanan & Ketertiban (Trantibum)',
+    'Keamanan & Ketertiban (Trantib)',
     'Bencana / Kondisi Darurat',
     'Sarana & Prasarana Kantor',
     'Koordinasi Desa / Instansi',
@@ -29,15 +118,15 @@ window.SIPIKET_CONFIG = (() => {
   ];
 
   const UNIT_BIDANG = [
-    'Sekretariat Kecamatan',
     'Seksi Pemerintahan',
-    'Seksi Ketentraman & Ketertiban (Trantibum)',
-    'Seksi Pelayanan Publik (PATEN)',
-    'Seksi Pemberdayaan Masyarakat (PMD)',
-    'Seksi Sosial Budaya',
+    'Seksi Pemberdayaan',
+    'Sub Bagian Umum & Kepegawaian (UMPEG)',
+    'Sub Bagian Keuangan',
     'Seksi Pembangunan',
+    'Seksi Ketentraman & Ketertiban (Trantib / Pol PP)',
+    'Seksi Pelayanan Publik (PATEN)',
     'Pimpinan / Camat Cikancung',
-    'Pos Jaga / Keamanan Kantor'
+    'Kantor Kecamatan Cikancung'
   ];
 
   const DEFAULT_SETTINGS = {
@@ -46,16 +135,21 @@ window.SIPIKET_CONFIG = (() => {
     alamat_instansi: 'Jl. Raya Cikancung No. 1, Kec. Cikancung, Kab. Bandung, Jawa Barat',
     telepon_instansi: '(022) 794xxxx | kec.cikancung@bandungkab.go.id',
     motto: 'Bandung BEDAS — Bangkit, Edukatif, Dinamis, Agamis, Sejahtera',
-    nama_pimpinan: 'Camat Cikancung',
+    nama_pimpinan: 'AL AZHAR',
     jabatan_pimpinan: 'CAMAT CIKANCUNG',
-    nip_pimpinan: 'NIP. -',
+    nip_pimpinan: 'NIP. 19710526 200701 1 006',
+    nama_kaunit: 'TATANG SUARSA, S.PD',
+    jabatan_kaunit: 'KAUNIT POL PP CIKANCUNG',
+    nip_kaunit: 'NIP. 19711127 199403 1 004',
     face_threshold: '0.45',
     require_liveness: 'true',
     shift_list_json: JSON.stringify([
-      'Pagi (07:30 - 14:00)',
-      'Siang (14:00 - 20:00)',
-      'Malam (20:00 - 07:30)',
-      'Piket Harian (08:00 - 16:00)'
+      'Kelompok 1 (PJ: BONDOD SANTOSO, S.IP)',
+      'Kelompok 2 (PJ: MUTIA, SE)',
+      'Kelompok 3 (PJ: PIPIT PUJIATI SOBARI, S.Sos, M.M)',
+      'Kelompok 4 (PJ: IMAS MASITOH S)',
+      'Kelompok 5 (PJ: DEDY CAHYADI, S.IP, M.M)',
+      'Kelompok 6 (PJ: TATANG SUARSA, S.PD)'
     ])
   };
 
@@ -85,212 +179,112 @@ window.SIPIKET_CONFIG = (() => {
     return isNaN(d.getTime()) ? '-' : days[d.getDay()];
   }
 
+  /**
+   * Menghitung nomor Kelompok (1..6) untuk tanggal tertentu berdasarkan rotasi siklus 6 hari
+   * dimulai dari 2027-01-01 = Kelompok 1.
+   */
+  function getKelompokForDate(dateStr, startGroupOverride = null) {
+    const parts = String(dateStr || todayStr()).slice(0, 10).split('-').map(Number);
+    if (parts.length !== 3) return 1;
+    if (startGroupOverride) {
+      const dayNum = parts[2];
+      return (((startGroupOverride - 1) + (dayNum - 1)) % 6) + 1;
+    }
+    const anchorParts = ROTATION_ANCHOR_DATE.split('-').map(Number);
+    const utcTarget = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+    const utcAnchor = Date.UTC(anchorParts[0], anchorParts[1] - 1, anchorParts[2]);
+    const diffDays = Math.round((utcTarget - utcAnchor) / 86400000);
+    return (((diffDays % 6) + 6) % 6) + 1;
+  }
+
+  /**
+   * Generate entri jadwal harian satu bulan penuh (format siklus 6 hari resmi Kecamatan Cikancung)
+   */
+  function generateMonthlyScheduleItems(monthStr, startGroupOverride = null) {
+    const [y, m] = String(monthStr || todayStr().slice(0, 7)).split('-').map(Number);
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const items = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+      const kelNum = getKelompokForDate(dateStr, startGroupOverride);
+      const grp = OFFICIAL_GROUPS.find((g) => g.kelompok === kelNum);
+      if (!grp) continue;
+      const hari = getDayNameId(dateStr);
+      grp.members.forEach((mem) => {
+        items.push({
+          tanggal: dateStr,
+          hari,
+          shift: `Piket Harian (${grp.label})`,
+          regu_kelompok: grp.label,
+          petugas_nama: mem.nama,
+          petugas_id: '',
+          jabatan_unit: mem.jabatan,
+          penanggung_jawab: grp.pj,
+          status_tugas: 'Terjadwal',
+          keterangan: '',
+          meta_json: JSON.stringify({ kelompok_no: grp.kelompok, role_kelompok: mem.role })
+        });
+      });
+    }
+    return items;
+  }
+
   function createDemoSeed() {
     const today = todayStr();
-    const yesterday = daysAgoStr(1);
     const nowIso = new Date().toISOString();
+    const demoUsers = [
+      {
+        id: 'USR-DEMO-ADMIN',
+        username: 'admin',
+        nama_lengkap: 'Administrator Kecamatan Cikancung',
+        nip: '-',
+        jabatan: 'Administrator Sistem',
+        unit_bidang: 'Sekretariat Kecamatan',
+        role: 'Admin',
+        demo_pass: 'demo123',
+        face_descriptors: [],
+        face_enrolled: false,
+        face_samples_count: 0,
+        face_enrolled_at: '',
+        aktif: 'YA',
+        last_login: nowIso
+      }
+    ];
+    OFFICIAL_GROUPS.forEach((g) => {
+      g.members.forEach((m, idx) => {
+        demoUsers.push({
+          id: `USR-K${g.kelompok}-${idx + 1}`,
+          username: m.username,
+          nama_lengkap: m.nama,
+          nip: '-',
+          jabatan: m.jabatan,
+          unit_bidang: `Kelompok ${g.kelompok}`,
+          role: m.role,
+          demo_pass: 'demo123',
+          face_descriptors: [],
+          face_enrolled: false,
+          face_samples_count: 0,
+          face_enrolled_at: '',
+          aktif: 'YA',
+          last_login: ''
+        });
+      });
+    });
+
+    const jadwalJan = generateMonthlyScheduleItems(today.slice(0, 7)).map((item, i) => ({
+      id: `JDW-SEED-${i + 1}`,
+      ...item,
+      created_at: nowIso,
+      updated_at: nowIso
+    }));
 
     return {
       settings: { ...DEFAULT_SETTINGS },
-      users: [
-        {
-          id: 'USR-DEMO-ADMIN',
-          username: 'admin',
-          nama_lengkap: 'Administrator SIPIKET',
-          nip: '198605122010011001',
-          jabatan: 'Administrator Sistem',
-          unit_bidang: 'Sekretariat Kecamatan',
-          role: 'Admin',
-          demo_pass: 'demo123',
-          face_descriptors: [],
-          face_enrolled: false,
-          face_samples_count: 0,
-          face_enrolled_at: '',
-          aktif: 'YA',
-          last_login: nowIso
-        },
-        {
-          id: 'USR-DEMO-PJ',
-          username: 'pj_piket',
-          nama_lengkap: 'H. Asep Saepudin, S.IP',
-          nip: '197903182006041008',
-          jabatan: 'Kasi Trantibum (Penanggung Jawab)',
-          unit_bidang: 'Seksi Ketentraman & Ketertiban (Trantibum)',
-          role: 'Penanggung Jawab',
-          demo_pass: 'demo123',
-          face_descriptors: [],
-          face_enrolled: false,
-          face_samples_count: 0,
-          face_enrolled_at: '',
-          aktif: 'YA',
-          last_login: ''
-        },
-        {
-          id: 'USR-DEMO-PTG1',
-          username: 'petugas1',
-          nama_lengkap: 'Rina Marlina',
-          nip: '199208212019032005',
-          jabatan: 'Staf Piket Pelayanan',
-          unit_bidang: 'Seksi Pelayanan Publik (PATEN)',
-          role: 'Petugas',
-          demo_pass: 'demo123',
-          face_descriptors: [],
-          face_enrolled: false,
-          face_samples_count: 0,
-          face_enrolled_at: '',
-          aktif: 'YA',
-          last_login: ''
-        }
-      ],
-      piket: [
-        {
-          id: 'PKT-DEMO-001',
-          tanggal: today,
-          waktu: '08:45',
-          shift: 'Pagi (07:30 - 14:00)',
-          petugas_id: 'USR-DEMO-PTG1',
-          petugas_nama: 'Rina Marlina',
-          unit_bidang: 'Seksi Pelayanan Publik (PATEN)',
-          kategori: 'Pelayanan Publik',
-          prioritas: 'Sedang',
-          lokasi: 'Ruang Pelayanan Terpadu Kecamatan',
-          uraian_kejadian: 'Antrean layanan perekaman e-KTP dan legalisasi surat keterangan domisili meningkat 35% sejak pukul 08:15 WIB; perangkat antrean sempat restart.',
-          tindak_lanjut: 'Sistem antrean telah di-restart kembali normal, dibuka 1 loket bantu tambahan untuk lansia.',
-          status: 'Selesai',
-          verifikasi_oleh: '',
-          verifikasi_waktu: '',
-          catatan_pj: '',
-          created_at: nowIso,
-          updated_at: nowIso
-        },
-        {
-          id: 'PKT-DEMO-002',
-          tanggal: today,
-          waktu: '10:15',
-          shift: 'Pagi (07:30 - 14:00)',
-          petugas_id: 'USR-DEMO-PTG1',
-          petugas_nama: 'Rina Marlina',
-          unit_bidang: 'Seksi Ketentraman & Ketertiban (Trantibum)',
-          kategori: 'Koordinasi Desa / Instansi',
-          prioritas: 'Tinggi',
-          lokasi: 'Desa Cikasungka — Jalur Raya Cikancung',
-          uraian_kejadian: 'Laporan dari perangkat Desa Cikasungka terkait pohon rimbun miring di tepi jalan raya pasca hujan semalam yang berpotensi mengganggu lalu lintas.',
-          tindak_lanjut: 'Koordinasi dengan Kasi Trantibum, Linmas Desa, dan BPBD Kab. Bandung untuk pemangkasan preventif pukul 13:00 WIB.',
-          status: 'Dalam Penanganan',
-          verifikasi_oleh: '',
-          verifikasi_waktu: '',
-          catatan_pj: '',
-          created_at: nowIso,
-          updated_at: nowIso
-        },
-        {
-          id: 'PKT-DEMO-003',
-          tanggal: yesterday,
-          waktu: '15:20',
-          shift: 'Siang (14:00 - 20:00)',
-          petugas_id: 'USR-DEMO-PTG1',
-          petugas_nama: 'Rina Marlina',
-          unit_bidang: 'Sekretariat Kecamatan',
-          kategori: 'Surat / Dokumen Masuk Penting',
-          prioritas: 'Rendah',
-          lokasi: 'Meja Piket Utama',
-          uraian_kejadian: 'Menerima surat undangan Rapat Koordinasi Monitoring Wilayah dari Setda Kabupaten Bandung untuk jadwal besok pukul 09:00 WIB.',
-          tindak_lanjut: 'Surat diagendakan dan langsung diserahkan ke Sekretaris Kecamatan serta diinformasikan ke Camat.',
-          status: 'Terverifikasi',
-          verifikasi_oleh: 'H. Asep Saepudin, S.IP (Penanggung Jawab)',
-          verifikasi_waktu: nowIso,
-          catatan_pj: 'Sudah ditindaklanjuti dengan baik dan tepat waktu.',
-          created_at: nowIso,
-          updated_at: nowIso
-        }
-      ],
-      tamu: [
-        {
-          id: 'TMU-DEMO-001',
-          tanggal: today,
-          jam_masuk: '09:10',
-          jam_keluar: '',
-          nama_tamu: 'Dedi Kurniawan',
-          instansi_asal: 'Pemerintah Desa Hegarmanah',
-          no_hp: '0812-2345-6789',
-          nik_identitas: '-',
-          tujuan_bidang: 'Seksi Pemberdayaan Masyarakat (PMD)',
-          bertemu_dengan: 'Kasi PMD',
-          keperluan: 'Konsultasi verifikasi berkas administrasi kegiatan musyawarah desa.',
-          jumlah_orang: 2,
-          status: 'Berkunjung',
-          catatan: 'Membawa bundel proposal tahap II',
-          dicatat_oleh: 'Rina Marlina',
-          created_at: nowIso,
-          updated_at: nowIso
-        },
-        {
-          id: 'TMU-DEMO-002',
-          tanggal: today,
-          jam_masuk: '08:20',
-          jam_keluar: '09:05',
-          nama_tamu: 'Siti Nurhaliza',
-          instansi_asal: 'Warga Desa Cikancung RW 04',
-          no_hp: '0857-9876-5432',
-          nik_identitas: '3204xxxxxxxxxxxx',
-          tujuan_bidang: 'Seksi Pelayanan Publik (PATEN)',
-          bertemu_dengan: 'Petugas Loket PATEN',
-          keperluan: 'Pengambilan dokumen rekomendasi surat keterangan ahli waris.',
-          jumlah_orang: 1,
-          status: 'Selesai',
-          catatan: 'Dokumen telah diterima lengkap',
-          dicatat_oleh: 'Rina Marlina',
-          created_at: nowIso,
-          updated_at: nowIso
-        }
-      ],
-      jadwal: [
-        {
-          id: 'JDW-DEMO-001',
-          tanggal: today,
-          hari: getDayNameId(today),
-          shift: 'Pagi (07:30 - 14:00)',
-          regu_kelompok: 'Regu A',
-          petugas_nama: 'Rina Marlina',
-          petugas_id: 'USR-DEMO-PTG1',
-          jabatan_unit: 'Seksi Pelayanan Publik (PATEN)',
-          penanggung_jawab: 'H. Asep Saepudin, S.IP',
-          status_tugas: 'Hadir / Bertugas',
-          keterangan: 'Meja Piket Utama & Pelayanan',
-          meta_json: '{}',
-          created_at: nowIso,
-          updated_at: nowIso
-        },
-        {
-          id: 'JDW-DEMO-002',
-          tanggal: today,
-          hari: getDayNameId(today),
-          shift: 'Siang (14:00 - 20:00)',
-          regu_kelompok: 'Regu B',
-          petugas_nama: 'H. Asep Saepudin, S.IP',
-          petugas_id: 'USR-DEMO-PJ',
-          jabatan_unit: 'Seksi Ketentraman & Ketertiban (Trantibum)',
-          penanggung_jawab: 'H. Asep Saepudin, S.IP',
-          status_tugas: 'Terjadwal',
-          keterangan: 'Monitoring & Verifikasi Piket',
-          meta_json: '{}',
-          created_at: nowIso,
-          updated_at: nowIso
-        }
-      ],
-      logs: [
-        {
-          id: 'LOG-DEMO-001',
-          timestamp: nowIso,
-          user_id: 'USR-DEMO-ADMIN',
-          user_nama: 'Administrator SIPIKET',
-          role: 'Admin',
-          aksi: 'INIT_DEMO',
-          modul: 'Sistem',
-          detail: 'Inisialisasi Mode Demo Lokal — siap dihubungkan ke Google Spreadsheet',
-          metode_auth: 'SYSTEM'
-        }
-      ]
+      users: demoUsers,
+      piket: [],
+      tamu: [],
+      jadwal: jadwalJan,
+      logs: []
     };
   }
 
@@ -298,12 +292,16 @@ window.SIPIKET_CONFIG = (() => {
     STORAGE_KEYS,
     DEFAULT_GAS_URL,
     FACE_MODEL_URLS,
+    ROTATION_ANCHOR_DATE,
+    OFFICIAL_GROUPS,
     KATEGORI_PIKET,
     UNIT_BIDANG,
     DEFAULT_SETTINGS,
     todayStr,
     daysAgoStr,
     getDayNameId,
+    getKelompokForDate,
+    generateMonthlyScheduleItems,
     createDemoSeed
   };
 })();

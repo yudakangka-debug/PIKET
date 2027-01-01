@@ -458,40 +458,81 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- VIEW 4: JADWAL PIKET (FLEKSIBEL — SIAP FORMAT CUSTOM)           -->
+        <!-- VIEW 4: JADWAL PIKET (MATRIKS RESMI 6 KELOMPOK + DAFTAR HARIAN) -->
         <!-- =============================================================== -->
         <section id="view-jadwal" class="view-section">
           <div class="info-banner info-teal">
             <div>
-              <strong>Modul Jadwal Piket Fleksibel:</strong> Format jadwal saat ini menggunakan struktur standar instansi dan mendukung <strong>Impor CSV massal</strong>. Saat Anda memberikan format jadwal khusus nanti, kolom &amp; template cetak dapat langsung disesuaikan tanpa mengubah data yang sudah ada.
+              <strong>Format Resmi Kecamatan Cikancung (Siklus 6 Kelompok — 37 Pegawai):</strong> Setiap kelompok (1 Penanggung Jawab Kasi/Kasubag + 5–6 Staff) berotasi otomatis setiap 6 hari sekali. Baris berwarna hijau menandakan jadwal piket aktif.
             </div>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-print-jadwal-matrix">Cetak Matriks PDF</button>
           </div>
 
           <div class="section-toolbar">
             <div class="filter-group">
               <input type="month" id="jadwal-filter-month" title="Filter Bulan" />
-              <input type="search" id="jadwal-search" placeholder="Cari petugas, regu, shift..." />
+              <div class="view-toggle" role="tablist">
+                <button type="button" class="view-toggle-btn active" data-jadwal-mode="matrix">Matriks Resmi (1–31)</button>
+                <button type="button" class="view-toggle-btn" data-jadwal-mode="list">Daftar Harian</button>
+              </div>
+              <input type="search" id="jadwal-search" placeholder="Cari nama, kelompok, jabatan..." />
               <label class="checkbox-inline">
                 <input type="checkbox" id="jadwal-only-mine" />
                 <span>Jadwal Saya</span>
               </label>
             </div>
             <div class="toolbar-actions" id="jadwal-manage-actions">
-              <button type="button" class="btn btn-outline" id="btn-import-jadwal-csv">Impor CSV</button>
-              <button type="button" class="btn btn-primary" id="btn-add-jadwal">+ Tambah Jadwal</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-generate-month-jadwal">Generate Rotasi Bulan Ini</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-import-jadwal-csv">Impor CSV</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-add-jadwal">+ Tambah Manual</button>
             </div>
           </div>
 
-          <div class="card table-card">
+          <!-- Official Green Matrix Table -->
+          <div id="jadwal-matrix-wrap" class="card table-card">
+            <div class="matrix-doc-header">
+              <div class="matrix-doc-title">JADWAL PIKET KARYAWAN KANTOR KECAMATAN CIKANCUNG</div>
+              <div class="matrix-doc-subtitle" id="jadwal-matrix-month-label">BULAN JANUARI TAHUN 2027</div>
+            </div>
+            <div class="table-responsive">
+              <table class="matrix-table" id="jadwal-matrix-table"></table>
+            </div>
+            <div class="matrix-doc-footer">
+              <div class="matrix-notes">
+                <strong>CATATAN:</strong>
+                <ol>
+                  <li>Jadwal piket mengikuti pembagian 6 kelompok dan tanggal yang diberi warna hijau (rotasi siklus 6 hari).</li>
+                  <li>Baris pertama tiap kelompok (Kasi/Kasubag) bertindak sebagai Penanggung Jawab verifikasi Buku Piket.</li>
+                  <li>Kolom KET disediakan untuk keterangan tambahan / penugasan khusus.</li>
+                </ol>
+              </div>
+              <div class="matrix-sign-box">
+                <div>Mengetahui:</div>
+                <div id="matrix-camat-jabatan"><strong>CAMAT CIKANCUNG</strong></div>
+                <div class="matrix-sign-gap"></div>
+                <div class="matrix-sign-name" id="matrix-camat-nama">AL AZHAR</div>
+                <div id="matrix-camat-nip">NIP. 19710526 200701 1 006</div>
+              </div>
+              <div class="matrix-sign-box">
+                <div id="matrix-sign-date">Cikancung, -</div>
+                <div id="matrix-kaunit-jabatan"><strong>KAUNIT POL PP CIKANCUNG</strong></div>
+                <div class="matrix-sign-gap"></div>
+                <div class="matrix-sign-name" id="matrix-kaunit-nama">TATANG SUARSA, S.PD</div>
+                <div id="matrix-kaunit-nip">NIP. 19711127 199403 1 004</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Daily List Table -->
+          <div id="jadwal-list-wrap" class="card table-card" hidden>
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
                   <tr>
                     <th>Tanggal / Hari</th>
-                    <th>Shift / Sesi</th>
-                    <th>Regu / Kelompok</th>
+                    <th>Kelompok</th>
                     <th>Petugas Piket</th>
-                    <th>Jabatan / Unit</th>
+                    <th>Jabatan</th>
                     <th>Penanggung Jawab</th>
                     <th>Status &amp; Ket.</th>
                     <th class="text-right">Aksi</th>
@@ -710,21 +751,35 @@
                 </div>
                 <div class="form-row-3">
                   <div class="form-group">
-                    <label for="set-pimpinan-jabatan">Jabatan Pimpinan (TTD)</label>
+                    <label for="set-pimpinan-jabatan">Jabatan Pimpinan (TTD Kiri)</label>
                     <input type="text" id="set-pimpinan-jabatan" />
                   </div>
                   <div class="form-group">
-                    <label for="set-pimpinan-nama">Nama Pimpinan</label>
+                    <label for="set-pimpinan-nama">Nama Camat / Pimpinan</label>
                     <input type="text" id="set-pimpinan-nama" />
                   </div>
                   <div class="form-group">
-                    <label for="set-pimpinan-nip">NIP Pimpinan</label>
+                    <label for="set-pimpinan-nip">NIP Camat / Pimpinan</label>
                     <input type="text" id="set-pimpinan-nip" />
                   </div>
                 </div>
+                <div class="form-row-3">
+                  <div class="form-group">
+                    <label for="set-kaunit-jabatan">Jabatan Pejabat Jadwal (TTD Kanan)</label>
+                    <input type="text" id="set-kaunit-jabatan" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-kaunit-nama">Nama Kaunit Pol PP / Kasi Trantib</label>
+                    <input type="text" id="set-kaunit-nama" />
+                  </div>
+                  <div class="form-group">
+                    <label for="set-kaunit-nip">NIP Kaunit Pol PP</label>
+                    <input type="text" id="set-kaunit-nip" />
+                  </div>
+                </div>
                 <div class="form-group">
-                  <label for="set-shifts">Daftar Shift Piket (satu per baris)</label>
-                  <textarea id="set-shifts" rows="3"></textarea>
+                  <label for="set-shifts">Daftar Kelompok / Shift Piket (satu per baris)</label>
+                  <textarea id="set-shifts" rows="4"></textarea>
                 </div>
                 <button type="submit" class="btn btn-primary">Simpan Pengaturan Instansi</button>
               </form>
@@ -758,7 +813,7 @@
             <input type="time" id="piket-waktu" required />
           </div>
           <div class="form-group">
-            <label for="piket-shift">Shift Piket *</label>
+            <label for="piket-shift">Kelompok / Shift Piket *</label>
             <select id="piket-shift" required></select>
           </div>
         </div>

@@ -507,11 +507,162 @@ window.SIPIKET_REPORTS = (() => {
     }
   }
 
+  /**
+   * Membangun HTML tabel matriks hijau resmi (NO | NAMA | JABATAN | 1..31 | KET)
+   * dipakai baik di layar Jadwal Piket maupun saat Cetak PDF resmi!
+   */
+  function buildScheduleMatrixHTML(monthStr, jadwalItems, options = {}) {
+    const CFG = window.SIPIKET_CONFIG;
+    const isPrint = Boolean(options.isPrint);
+    const searchQ = String(options.search || '').toLowerCase();
+    const onlyMineName = String(options.onlyMineName || '').toLowerCase();
+    const today = CFG.todayStr();
+
+    const [y, m] = String(monthStr || today.slice(0, 7)).split('-').map(Number);
+    const daysInMonth = new Date(y, m, 0).getDate();
+    const monthPrefix = `${y}-${String(m).padStart(2, '0')}`;
+
+    // Indeks entri jadwal yang tersimpan di database untuk bulan ini:
+    // map[nama_upper] -> Set of day numbers + keterangan
+    const monthEntries = (jadwalItems || []).filter((j) => String(j.tanggal || '').slice(0, 7) === monthPrefix);
+    const hasSavedMonthData = monthEntries.length > 0;
+    const dutyByName = {};
+    const ketByName = {};
+
+    monthEntries.forEach((j) => {
+      const key = String(j.petugas_nama || '').trim().toUpperCase();
+      const dayNum = Number(String(j.tanggal || '').slice(8, 10));
+      if (!key || !dayNum) return;
+      if (!dutyByName[key]) dutyByName[key] = new Set();
+      dutyByName[key].add(dayNum);
+      if (j.keterangan && !ketByName[key]) ketByName[key] = j.keterangan;
+    });
+
+    // Header tanggal 1..daysInMonth
+    const dayHeaders = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dateStr = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+      const isToday = !isPrint && dateStr === today;
+      dayHeaders.push(`<th class="${isToday ? 'today-col' : ''}" title="${dateStr}">${d}</th>`);
+    }
+
+    const bodyRows = [];
+    CFG.OFFICIAL_GROUPS.forEach((grp) => {
+      const members = grp.members.filter((mem) => {
+        if (onlyMineName && !mem.nama.toLowerCase().includes(onlyMineName)) return false;
+        if (searchQ) {
+          const hay = `${grp.label} ${mem.nama} ${mem.jabatan} ${grp.pj}`.toLowerCase();
+          if (!hay.includes(searchQ)) return false;
+        }
+        return true;
+      });
+      if (!members.length) return;
+
+      members.forEach((mem, idx) => {
+        const key = mem.nama.toUpperCase();
+        const isFirst = idx === 0;
+        const isLast = idx === members.length - 1;
+        const isPJ = mem.role === 'Penanggung Jawab';
+        const rowClass = `${isPJ ? 'is-pj-row' : ''} ${isLast ? 'group-end' : ''}`.trim();
+
+        const cells = [];
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dateStr = `${monthPrefix}-${String(d).padStart(2, '0')}`;
+          const isToday = !isPrint && dateStr === today;
+          let isDuty = false;
+          if (hasSavedMonthData) {
+            isDuty = Boolean(dutyByName[key] && dutyByName[key].has(d));
+          } else {
+            // Fallback otomatis memakai rotasi siklus 6 hari resmi jika bulan belum di-generate ke Sheet
+            isDuty = CFG.getKelompokForDate(dateStr) === grp.kelompok;
+          }
+          cells.push(`<td class="col-day ${isDuty ? 'duty-green' : ''} ${isToday ? 'today-col' : ''}" title="${escHtml(mem.nama)} • ${dateStr}${isDuty ? ' (PIKET)' : ''}"></td>`);
+        }
+
+        const ket = ketByName[key] || '';
+        bodyRows.push(`
+          <tr class="${rowClass}">
+            ${isFirst ? `<td class="col-no" rowspan="${members.length}">${grp.kelompok}</td>` : ''}
+            <td class="col-nama">${escHtml(mem.nama)}</td>
+            <td class="col-jab">${escHtml(mem.jabatan)}</td>
+            ${cells.join('')}
+            <td class="col-ket">${escHtml(ket)}</td>
+          </tr>
+        `);
+      });
+    });
+
+    const thead = `
+      <thead>
+        <tr>
+          <th>NO</th>
+          <th>NAMA</th>
+          <th>JABATAN</th>
+          ${dayHeaders.join('')}
+          <th>KET</th>
+        </tr>
+      </thead>
+    `;
+    const tbody = `<tbody>${bodyRows.length ? bodyRows.join('') : `<tr><td colspan="${daysInMonth + 4}" class="empty-state">Tidak ada pegawai yang cocok dengan filter.</td></tr>`}</tbody>`;
+    return thead + tbody;
+  }
+
+  /**
+   * Cetak Matriks Jadwal Piket Resmi (Landscape A4 persis seperti dokumen foto Kecamatan Cikancung)
+   */
+  function printOfficialScheduleMatrix(monthStr, jadwalItems, settings) {
+    const printEl = document.getElementById('print-area');
+    const monthLabel = formatMonthIndo(monthStr).toUpperCase();
+    const todayFormatted = formatDateIndo(window.SIPIKET_CONFIG.todayStr());
+    const tableInner = buildScheduleMatrixHTML(monthStr, jadwalItems, { isPrint: true });
+
+    printEl.innerHTML = `
+      <div style="text-align:center; margin-bottom:8px;">
+        <div style="font-size:12pt; font-weight:800; letter-spacing:0.03em;">JADWAL PIKET KARYAWAN KANTOR ${escHtml(settings.nama_instansi || 'KECAMATAN CIKANCUNG')}</div>
+        <div style="font-size:10.5pt; font-weight:700;">BULAN ${escHtml(monthLabel)}</div>
+      </div>
+
+      <table class="print-matrix-table">
+        ${tableInner}
+      </table>
+
+      <div class="ttd-grid" style="grid-template-columns: 1.35fr 1fr 1fr; margin-top:12px; text-align:left; font-size:8.5pt;">
+        <div>
+          <strong>CATATAN:</strong>
+          <ol style="margin:4px 0 0; padding-left:16px;">
+            <li>Jadwal piket mengikuti pembagian 6 kelompok dan tanggal yang diberi warna hijau.</li>
+            <li>Baris pertama tiap kelompok (Kasi/Kasubag) merupakan Penanggung Jawab piket harian.</li>
+            <li>Kolom KET disediakan untuk keterangan tambahan.</li>
+          </ol>
+        </div>
+        <div style="text-align:center;">
+          <div>Mengetahui:</div>
+          <div><strong>${escHtml(settings.jabatan_pimpinan || 'CAMAT CIKANCUNG')}</strong></div>
+          <div class="ttd-space"></div>
+          <div class="ttd-name">${escHtml(settings.nama_pimpinan || 'AL AZHAR')}</div>
+          <div>${escHtml(settings.nip_pimpinan || 'NIP. 19710526 200701 1 006')}</div>
+        </div>
+        <div style="text-align:center;">
+          <div>Cikancung, ${escHtml(todayFormatted)}</div>
+          <div><strong>${escHtml(settings.jabatan_kaunit || 'KAUNIT POL PP CIKANCUNG')}</strong></div>
+          <div class="ttd-space"></div>
+          <div class="ttd-name">${escHtml(settings.nama_kaunit || 'TATANG SUARSA, S.PD')}</div>
+          <div>${escHtml(settings.nip_kaunit || 'NIP. 19711127 199403 1 004')}</div>
+        </div>
+      </div>
+    `;
+
+    window.print();
+  }
+
   return {
     escHtml,
     formatDateIndo,
+    formatMonthIndo,
     buildReportDataset,
     renderPreviewHTML,
+    buildScheduleMatrixHTML,
+    printOfficialScheduleMatrix,
     printOfficialReport,
     downloadDirectPDF,
     downloadCSV,
