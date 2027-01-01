@@ -904,6 +904,25 @@
       $('#quick-gas-url').value = API.getGasUrl();
       openModal('modal-quick-db');
     });
+    $('#btn-copy-codegs').addEventListener('click', async () => {
+      const btn = $('#btn-copy-codegs');
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Menyalin...';
+      try {
+        const res = await fetch('./google-apps-script/Code.gs');
+        if (!res.ok) throw new Error('Gagal membaca file Code.gs');
+        const text = await res.text();
+        await navigator.clipboard.writeText(text);
+        toast('Seluruh kode Code.gs berhasil disalin ke clipboard! Tinggal Ctrl+V di Apps Script.', 'success');
+        btn.textContent = 'Tersalin ✓';
+        setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 2200);
+      } catch (err) {
+        toast(`Gagal menyalin otomatis: ${err.message}`, 'error');
+        btn.textContent = orig;
+        btn.disabled = false;
+      }
+    });
     $('#btn-quick-db-demo').addEventListener('click', () => {
       API.setGasUrl('');
       API.setSession(null);
