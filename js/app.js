@@ -140,8 +140,9 @@
   }
 
   async function initBootstrap() {
-    // Bersihkan URL lama yang tersimpan manual di browser jika sebelumnya sempat gagal
-    if (!CFG.DEFAULT_GAS_URL && API.getGasUrl()) {
+    // Pastikan selalu memakai DEFAULT_GAS_URL terbaru (bersihkan URL lama di localStorage jika beda)
+    const storedUrl = (localStorage.getItem(CFG.STORAGE_KEYS.GAS_URL) || '').trim();
+    if (storedUrl && storedUrl !== CFG.DEFAULT_GAS_URL) {
       API.setGasUrl('');
     }
     updateConnectionIndicators();

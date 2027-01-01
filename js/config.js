@@ -10,7 +10,7 @@ window.SIPIKET_CONFIG = (() => {
   };
 
   // URL Google Apps Script default (terhubung permanen ke Google Spreadsheet SIPIKET)
-  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbyhVGQpiUTSjNN3VS9pDdUq0l0XT2CUMX9pKwQTAwEJpW3zETVUiCc4xrYRp-BjHqFpdQ/exec';
+  const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbxdASXScWpKtk5NDvieFny1m-nuLbhe1u4FEfUCnWLRrI4sYloev6UHwX9_W0Sw8hcf1A/exec';
 
   const FACE_MODEL_URLS = [
     'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14/model',
