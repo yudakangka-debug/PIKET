@@ -1,0 +1,98 @@
+name: Build SIPIKET Android APK
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "android-app/**"
+      - ".github/workflows/build-android-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Generate legacy PNG launcher icons from SVG (Android 7 compatibility)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
+          for spec in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
+            dens="${spec%%:*}"
+            size="${spec##*:}"
+            mkdir -p "android-app/app/src/main/res/mipmap-$dens"
+            rsvg-convert -w "$size" -h "$size" assets/icon.svg -o "android-app/app/src/main/res/mipmap-$dens/ic_launcher.png"
+            cp "android-app/app/src/main/res/mipmap-$dens/ic_launcher.png" "android-app/app/src/main/res/mipmap-$dens/ic_launcher_round.png"
+          done
+
+      - name: Generate release signing keystore
+        run: |
+          PASS="sipiket$(date +%s)bedas"
+          echo "KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+          keytool -genkeypair -v \
+            -keystore /tmp/sipiket-release.jks \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias sipiket \
+            -storepass "$PASS" -keypass "$PASS" \
+            -dname "CN=SIPIKET Kecamatan Cikancung, OU=Kecamatan Cikancung, O=Pemerintah Kabupaten Bandung, L=Bandung, ST=Jawa Barat, C=ID"
+
+      - name: Build Signed Release APK
+        working-directory: android-app
+        run: |
+          gradle assembleRelease \
+            -PRELEASE_STORE_FILE=/tmp/sipiket-release.jks \
+            -PRELEASE_STORE_PASSWORD="$KEYSTORE_PASS" \
+            -PRELEASE_KEY_ALIAS=sipiket \
+            -PRELEASE_KEY_PASSWORD="$KEYSTORE_PASS" \
+            --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk ../SIPIKET-Cikancung.apk
+          ls -lh ../SIPIKET-Cikancung.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIPIKET-Cikancung-APK
+          path: SIPIKET-Cikancung.apk
+          retention-days: 90
+
+      - name: Publish GitHub Release with Downloadable APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.6-android
+          name: "SIPIKET v2.6 BEDAS — Aplikasi Android (APK)"
+          body: |
+            ## Aplikasi Android Resmi SIPIKET Kecamatan Cikancung
+            **Pemerintah Kabupaten Bandung (Bandung BEDAS)**
+
+            ### Fitur Lengkap dalam APK:
+            - Login **Face Recognition Akurat (3 Peran: Admin, Penanggung Jawab, Petugas)**
+            - **Daftar Hadir Piket** (Verifikasi Selfie di Tempat + Radius 100 m GPS Kantor Kecamatan Cikancung + Konfirmasi Rekan Kelompok + Batas Otomatis 00:00 WIB)
+            - **Notifikasi Penanggung Jawab & Alarm Bahaya** (Visual + Sirine)
+            - **Buku Piket Kejadian** (Dalam & Luar Kantor lengkap Titik GPS + Foto Dokumentasi)
+            - **Buku Tamu Instansi** & **Jadwal Piket 1 Tahun Penuh (Matriks Hijau 6 Kelompok)**
+            - **Laporan Kehadiran per Petugas/Kelompok, Laporan Individu & Cetak PDF Native Android**
+
+            ### Cara Pasang di HP Android:
+            1. Unduh file **`SIPIKET-Cikancung.apk`** di bawah ini.
+            2. Buka file APK dari folder **Download / File Manager** HP Anda.
+            3. Jika muncul izin *Install dari Sumber Tidak Dikenal*, klik **Izinkan** lalu **Install**.
+            4. Saat pertama kali dibuka, izinkan akses **Kamera** dan **Lokasi (GPS)** agar Face Recognition dan Radius 100 m berjalan akurat.
+          files: SIPIKET-Cikancung.apk
+          draft: false
+          prerelease: false
+          make_latest: true

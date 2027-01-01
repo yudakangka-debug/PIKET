@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SIPIKET" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">@color/sipiket_primary</item>
+        <item name="colorPrimaryDark">@color/sipiket_primary_dark</item>
+        <item name="colorAccent">@color/sipiket_accent</item>
+        <item name="android:statusBarColor">@color/sipiket_primary_dark</item>
+        <item name="android:navigationBarColor">@color/sipiket_primary_dark</item>
+    </style>
+</resources>
