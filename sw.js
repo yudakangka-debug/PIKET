@@ -1,4 +1,4 @@
-const CACHE_NAME = 'sipiket-cikancung-v2.6.1';
+const CACHE_NAME = 'sipiket-cikancung-v2.7.0';
 const SHELL_ASSETS = [
   './',
   './index.html',

@@ -71,24 +71,80 @@ window.SIPIKET_FACE = (() => {
   }
 
   /**
-   * Membuka kamera depan resolusi ideal (640x480) dengan error handling ramah pengguna.
+   * Membuka kamera depan secara kompatibel untuk HP Android/iOS, WebView APK & Desktop.
+   * Menggunakan fallback constraint bertahap agar tidak gagal OverconstrainedError di HP.
    */
   async function startCamera(videoEl) {
     stopCamera();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      throw new Error('Browser tidak mendukung akses kamera atau halaman tidak dibuka via HTTPS / localhost.');
+      throw new Error('Browser tidak mendukung akses kamera atau halaman tidak dibuka lewat HTTPS.');
     }
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: 'user',
-        width: { ideal: 640 },
-        height: { ideal: 480 }
-      },
-      audio: false
-    });
+
+    // Pastikan atribut wajib mobile/iOS/Android WebView aktif sebelum attach stream
+    videoEl.setAttribute('playsinline', 'true');
+    videoEl.setAttribute('webkit-playsinline', 'true');
+    videoEl.setAttribute('autoplay', 'true');
+    videoEl.setAttribute('muted', 'true');
+    videoEl.muted = true;
+    videoEl.playsInline = true;
+
+    const attempts = [
+      { video: { facingMode: { ideal: 'user' }, width: { ideal: 640 }, height: { ideal: 480 } }, audio: false },
+      { video: { facingMode: 'user' }, audio: false },
+      { video: true, audio: false }
+    ];
+
+    let stream = null;
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (stream) break;
+      } catch (err) {
+        lastErr = err;
+        // Jika izin kamera ditolak oleh pengguna/HP, langsung hentikan & beri pesan jelas
+        if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+          throw new Error('Izin kamera ditolak. Buka Pengaturan HP → Aplikasi → SIPIKET Cikancung (atau Chrome) → Izin → Kamera → Izinkan.');
+        }
+      }
+    }
+
+    // Fallback terakhir: pilih perangkat video pertama dari enumerateDevices
+    if (!stream && navigator.mediaDevices.enumerateDevices) {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const cams = devices.filter((d) => d.kind === 'videoinput');
+        const front = cams.find((c) => /front|user|selfie|depan/i.test(c.label)) || cams[0];
+        if (front && front.deviceId) {
+          stream = await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: front.deviceId } }, audio: false });
+        }
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+
+    if (!stream) {
+      throw new Error(`Kamera tidak dapat dibuka di perangkat ini (${lastErr ? lastErr.name || lastErr.message : 'Periksa izin kamera HP'}).`);
+    }
+
     activeStream = stream;
     videoEl.srcObject = stream;
-    await videoEl.play();
+
+    await new Promise((resolve) => {
+      if (videoEl.readyState >= 1) return resolve();
+      const onMeta = () => {
+        videoEl.removeEventListener('loadedmetadata', onMeta);
+        resolve();
+      };
+      videoEl.addEventListener('loadedmetadata', onMeta);
+      setTimeout(resolve, 1500);
+    });
+
+    try {
+      await videoEl.play();
+    } catch {
+      // Beberapa WebView otomatis memulai playback tanpa promise resolve
+    }
     return stream;
   }
 
@@ -366,6 +422,7 @@ window.SIPIKET_FACE = (() => {
 
   return {
     ensureModelsLoaded,
+    startCamera,
     startLoginScan,
     startEnrollPreview,
     stopCamera

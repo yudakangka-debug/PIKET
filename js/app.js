@@ -121,35 +121,17 @@
    * ========================================================================== */
   function updateConnectionIndicators() {
     const online = API.isOnlineMode();
-    const authDot = $('#auth-conn-dot');
-    const authLabel = $('#auth-conn-label');
-    const authSub = $('#auth-conn-sub');
     const topDot = $('#topbar-db-dot');
     const topText = $('#topbar-db-text');
-    const demoBox = $('#demo-quick-login');
-
-    if (authDot) authDot.className = 'status-dot status-online';
     if (topDot) topDot.className = 'status-dot status-online';
-
-    if (online) {
-      if (authLabel) authLabel.textContent = 'Google Spreadsheet Terhubung';
-      if (authSub) authSub.textContent = 'Database cloud aktif • Bandung BEDAS';
-      if (topText) topText.textContent = 'Cloud Aktif';
-      if (demoBox) demoBox.hidden = true;
-    } else {
-      if (authLabel) authLabel.textContent = 'Sistem SIPIKET Aktif';
-      if (authSub) authSub.textContent = 'Bandung BEDAS • Siap digunakan langsung di HP & Komputer';
-      if (topText) topText.textContent = 'Sistem Aktif';
-      if (demoBox) demoBox.hidden = false;
-    }
+    if (topText) topText.textContent = online ? 'Cloud Aktif' : 'Sistem Aktif';
   }
 
   function applyBranding() {
     const s = state.settings;
-    $('#auth-pemda').textContent = s.pemerintah_daerah || CFG.DEFAULT_SETTINGS.pemerintah_daerah;
-    $('#auth-instansi').textContent = s.nama_instansi || CFG.DEFAULT_SETTINGS.nama_instansi;
-    $('#sidebar-instansi').textContent = s.nama_instansi || CFG.DEFAULT_SETTINGS.nama_instansi;
-    $('#chk-login-liveness').checked = String(s.require_liveness || 'true') === 'true';
+    if ($('#auth-subheading')) $('#auth-subheading').textContent = `${s.nama_instansi || 'Kecamatan Cikancung'} • Kab. Bandung`;
+    if ($('#sidebar-instansi')) $('#sidebar-instansi').textContent = s.nama_instansi || CFG.DEFAULT_SETTINGS.nama_instansi;
+    if ($('#chk-login-liveness')) $('#chk-login-liveness').checked = String(s.require_liveness || 'true') === 'true';
   }
 
   async function initBootstrap() {
@@ -203,8 +185,8 @@
     $('#app-shell').hidden = true;
     $('#auth-screen').hidden = false;
     $('#auth-tabs').hidden = false;
-    $('#auth-heading').textContent = 'Masuk ke Aplikasi SIPIKET';
-    $('#auth-subheading').textContent = 'Gunakan pemindaian wajah biometrik atau kredensial akun Anda.';
+    if ($('#auth-heading')) $('#auth-heading').textContent = 'SIPIKET';
+    if ($('#auth-subheading')) $('#auth-subheading').textContent = `${state.settings.nama_instansi || 'Kecamatan Cikancung'} • Kab. Bandung`;
     updateConnectionIndicators();
   }
 
@@ -1121,16 +1103,11 @@
   async function startSelfieCamera() {
     stopSelfieCamera();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-        audio: false
-      });
+      const vid = $('#absen-video');
+      vid.hidden = false;
+      const stream = await FACE.startCamera(vid);
       state.selfieStream = stream;
       state.selfieVerified = false;
-      const vid = $('#absen-video');
-      vid.srcObject = stream;
-      vid.hidden = false;
-      await vid.play();
       $('#btn-snap-selfie').disabled = false;
       $('#absen-cam-status').textContent = 'Kamera aktif! Hadap kamera lalu klik "Verifikasi Selfie Sekarang" (foto tidak akan diunggah).';
       updateAbsenSubmitButtonState();

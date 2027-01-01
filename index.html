@@ -12,77 +12,24 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=2.6.1" />
+  <link rel="stylesheet" href="css/style.css?v=2.7.0" />
 </head>
 <body>
   <!-- Toast Notification Container -->
   <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
   <!-- ===================================================================== -->
-  <!-- AUTH / LOGIN PORTAL (FACE RECOGNITION + PASSWORD + FIRST ADMIN SETUP) -->
+  <!-- AUTH / LOGIN PORTAL (KHUSUS FACE RECOGNITION & USERNAME/PASSWORD)     -->
   <!-- ===================================================================== -->
   <section id="auth-screen" class="auth-screen">
-    <div class="auth-shell">
-      <!-- Brand / Info Side -->
-      <aside class="auth-hero">
-        <div class="auth-hero-top">
-          <div class="brand-emblem">
-            <img src="assets/icon.svg" alt="Logo SIPIKET" width="52" height="52" />
-            <div>
-              <span class="brand-eyebrow" id="auth-pemda">PEMERINTAH KABUPATEN BANDUNG</span>
-              <h1 class="brand-title">SIPIKET</h1>
-              <span class="brand-sub" id="auth-instansi">KECAMATAN CIKANCUNG</span>
-            </div>
-          </div>
-          <p class="auth-desc">
-            Sistem Informasi Terpadu <strong>Buku Piket Kejadian</strong>, <strong>Buku Tamu</strong>, dan <strong>Jadwal Piket</strong> berbasis Database Google Spreadsheet &amp; Autentikasi Wajah Akurat.
-          </p>
-        </div>
-
-        <div class="auth-features">
-          <div class="auth-feature-item">
-            <span class="feature-dot"></span>
-            <div>
-              <strong>Login Face Recognition 128-D + Liveness</strong>
-              <p>Deteksi 68 titik wajah &amp; kedipan mata dengan pembedaan peran otomatis (Admin, Penanggung Jawab, Petugas).</p>
-            </div>
-          </div>
-          <div class="auth-feature-item">
-            <span class="feature-dot"></span>
-            <div>
-              <strong>Pencatatan Piket, Tamu &amp; Jadwal Terpadu</strong>
-              <p>Catat kronologi kejadian piket, verifikasi Penanggung Jawab, buku tamu check-out cepat, dan jadwal piket fleksibel.</p>
-            </div>
-          </div>
-          <div class="auth-feature-item">
-            <span class="feature-dot"></span>
-            <div>
-              <strong>Rekap Laporan PDF &amp; CSV Resmi</strong>
-              <p>Cetak laporan harian &amp; bulanan berkop surat Kecamatan Cikancung lengkap dengan blok tanda tangan.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="auth-conn-card">
-          <div class="conn-status-row">
-            <span id="auth-conn-dot" class="status-dot status-online"></span>
-            <div>
-              <div id="auth-conn-label" class="conn-label">Sistem SIPIKET Aktif</div>
-              <div id="auth-conn-sub" class="conn-sub">Bandung BEDAS • Siap digunakan langsung di HP &amp; Komputer</div>
-            </div>
-          </div>
-          <a href="https://github.com/yudakangka-debug/PIKET/releases/latest/download/SIPIKET-Cikancung.apk" target="_blank" rel="noopener" class="btn btn-gold btn-sm web-only-apk" style="text-decoration:none;">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Unduh APK Android
-          </a>
-        </div>
-      </aside>
-
-      <!-- Login Interaction Side -->
+    <div class="auth-shell auth-shell-single">
       <main class="auth-panel">
-        <div class="auth-panel-header">
-          <h2 id="auth-heading">Masuk ke Aplikasi SIPIKET</h2>
-          <p id="auth-subheading">Gunakan pemindaian wajah biometrik atau kredensial akun Anda.</p>
+        <div class="auth-compact-brand">
+          <img src="assets/icon.svg" alt="Logo SIPIKET" width="44" height="44" />
+          <div>
+            <h1 class="auth-compact-title" id="auth-heading">SIPIKET</h1>
+            <p class="auth-compact-sub" id="auth-subheading">Kecamatan Cikancung • Kab. Bandung</p>
+          </div>
         </div>
 
         <!-- Tabs -->
@@ -100,7 +47,7 @@
         <!-- TAB 1: FACE RECOGNITION LOGIN -->
         <div id="tab-face" class="auth-tab-content active">
           <div class="face-stage">
-            <video id="login-face-video" autoplay muted playsinline></video>
+            <video id="login-face-video" autoplay muted playsinline webkit-playsinline></video>
             <canvas id="login-face-canvas" class="face-overlay"></canvas>
             <div class="face-scan-corners" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
             <div class="face-scan-beam" aria-hidden="true"></div>
@@ -110,7 +57,7 @@
               <span class="face-pill face-pill-dark" id="login-liveness-badge">Liveness: Menunggu</span>
             </div>
             <div class="face-hud-bottom" id="login-face-status">
-              Klik "Mulai Pindai Wajah" untuk membuka kamera &amp; verifikasi biometrik.
+              Klik "Mulai Pindai Wajah" untuk membuka kamera.
             </div>
           </div>
 
@@ -121,18 +68,18 @@
             <div class="face-meta-row">
               <label class="checkbox-inline">
                 <input type="checkbox" id="chk-login-liveness" checked />
-                <span>Wajib Liveness (Kedipkan mata 1x anti-foto)</span>
+                <span>Wajib Liveness (Kedipkan mata 1x)</span>
               </label>
               <button type="button" class="btn-link" id="btn-stop-face-login" hidden>Matikan Kamera</button>
             </div>
           </div>
 
           <div id="face-empty-notice" class="info-banner info-amber" hidden>
-            <strong>Belum ada profil wajah terdaftar.</strong> Masuk dulu melalui tab <em>Username &amp; Password</em>, lalu daftarkan wajah Anda di menu <strong>Pengguna &amp; Face ID</strong>.
+            Belum ada profil wajah terdaftar. Masuk melalui tab <strong>Username &amp; Password</strong> lalu daftarkan wajah di menu <strong>Pengguna &amp; Face ID</strong>.
           </div>
         </div>
 
-        <!-- TAB 2: PASSWORD FALLBACK LOGIN -->
+        <!-- TAB 2: USERNAME & PASSWORD LOGIN -->
         <div id="tab-password" class="auth-tab-content">
           <form id="form-login-password" class="form-stack">
             <div class="form-group">
@@ -144,56 +91,31 @@
               <input type="password" id="login-password" required autocomplete="current-password" placeholder="Masukkan password" />
             </div>
             <button type="submit" class="btn btn-primary btn-lg btn-block" id="btn-submit-password">
-              Masuk dengan Akun
+              Masuk
             </button>
           </form>
-
-          <!-- Quick Role Access -->
-          <div id="demo-quick-login" class="demo-box">
-            <div class="demo-box-header">
-              <span class="badge badge-teal">Akses Cepat</span>
-              <span>Masuk langsung sesuai peran (lalu daftarkan Face ID Anda):</span>
-            </div>
-            <div class="demo-role-grid">
-              <button type="button" class="demo-role-btn" data-demo-user="admin">
-                <strong>Admin</strong>
-                <small>Akses penuh + Daftar Wajah</small>
-              </button>
-              <button type="button" class="demo-role-btn" data-demo-user="pj_piket">
-                <strong>Penanggung Jawab</strong>
-                <small>Verifikasi &amp; Jadwal Piket</small>
-              </button>
-              <button type="button" class="demo-role-btn" data-demo-user="petugas1">
-                <strong>Petugas Piket</strong>
-                <small>Input Kejadian &amp; Tamu</small>
-              </button>
-            </div>
-          </div>
         </div>
 
-        <!-- FIRST ADMIN ACTIVATION (muncul otomatis bila Spreadsheet baru & belum ada Admin) -->
+        <!-- FIRST ADMIN ACTIVATION (hanya tampil bila database kosong) -->
         <div id="tab-setup-admin" class="auth-tab-content">
-          <div class="info-banner info-teal">
-            <strong>Spreadsheet Baru Terdeteksi!</strong> Buat akun <strong>Admin Pertama</strong> untuk mengamankan database SIPIKET Anda. Setelah masuk, Anda dapat langsung mendaftarkan Face ID.
-          </div>
           <form id="form-setup-admin" class="form-stack">
             <div class="form-row-2">
               <div class="form-group">
                 <label for="setup-nama">Nama Lengkap Admin *</label>
-                <input type="text" id="setup-nama" required placeholder="Contoh: Yudha Pratama" />
+                <input type="text" id="setup-nama" required placeholder="Nama lengkap" />
               </div>
               <div class="form-group">
                 <label for="setup-nip">NIP (Opsional)</label>
-                <input type="text" id="setup-nip" placeholder="1985xxxx..." />
+                <input type="text" id="setup-nip" placeholder="-" />
               </div>
             </div>
             <div class="form-row-2">
               <div class="form-group">
                 <label for="setup-username">Username Admin *</label>
-                <input type="text" id="setup-username" required placeholder="admin.cikancung" />
+                <input type="text" id="setup-username" required placeholder="admin" />
               </div>
               <div class="form-group">
-                <label for="setup-password">Password Kuat (min. 6 karakter) *</label>
+                <label for="setup-password">Password (min. 6 karakter) *</label>
                 <input type="password" id="setup-password" required minlength="6" placeholder="Minimal 6 karakter" />
               </div>
             </div>
@@ -205,6 +127,12 @@
               Aktifkan Akun Admin &amp; Masuk
             </button>
           </form>
+        </div>
+
+        <div class="auth-apk-footer web-only-apk">
+          <a href="https://github.com/yudakangka-debug/PIKET/releases/latest/download/SIPIKET-Cikancung.apk" target="_blank" rel="noopener" class="btn-link">
+            Unduh Aplikasi Android (SIPIKET-Cikancung.apk)
+          </a>
         </div>
       </main>
     </div>
@@ -517,7 +445,7 @@
               </div>
 
               <div class="selfie-stage">
-                <video id="absen-video" autoplay muted playsinline></video>
+                <video id="absen-video" autoplay muted playsinline webkit-playsinline></video>
                 <div class="face-scan-corners" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                 <div class="face-hud-top">
                   <span class="face-pill" id="absen-gps-pill">GPS: Belum dicek</span>
@@ -1513,7 +1441,7 @@
 
         <div class="enroll-layout">
           <div class="face-stage face-stage-enroll">
-            <video id="enroll-face-video" autoplay muted playsinline></video>
+            <video id="enroll-face-video" autoplay muted playsinline webkit-playsinline></video>
             <canvas id="enroll-face-canvas" class="face-overlay"></canvas>
             <div class="face-guide-oval" id="enroll-face-oval"></div>
             <div class="face-hud-top">
@@ -1597,10 +1525,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.6.1"></script>
-  <script defer src="js/api.js?v=2.6.1"></script>
-  <script defer src="js/face-auth.js?v=2.6.1"></script>
-  <script defer src="js/reports.js?v=2.6.1"></script>
-  <script defer src="js/app.js?v=2.6.1"></script>
+  <script defer src="js/config.js?v=2.7.0"></script>
+  <script defer src="js/api.js?v=2.7.0"></script>
+  <script defer src="js/face-auth.js?v=2.7.0"></script>
+  <script defer src="js/reports.js?v=2.7.0"></script>
+  <script defer src="js/app.js?v=2.7.0"></script>
 </body>
 </html>

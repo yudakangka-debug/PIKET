@@ -73,8 +73,8 @@ jobs:
       - name: Publish GitHub Release with Downloadable APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6-android
-          name: "SIPIKET v2.6 BEDAS — Aplikasi Android (APK)"
+          tag_name: v2.7-android
+          name: "SIPIKET v2.7 BEDAS — Aplikasi Android (APK)"
           body: |
             ## Aplikasi Android Resmi SIPIKET Kecamatan Cikancung
             **Pemerintah Kabupaten Bandung (Bandung BEDAS)**

@@ -102,6 +102,7 @@ public class MainActivity extends AppCompatActivity {
     private void configureWebView() {
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
         s.setGeolocationEnabled(true);
@@ -113,6 +114,7 @@ public class MainActivity extends AppCompatActivity {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
 
         webView.addJavascriptInterface(new AndroidBridge(), "SIPIKETAndroid");
 
@@ -182,8 +184,11 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
                             == PackageManager.PERMISSION_GRANTED) {
-                        request.grant(request.getResources());
+                        grantWebCameraResources(request);
                     } else {
+                        if (pendingWebPermissionRequest != null) {
+                            try { pendingWebPermissionRequest.deny(); } catch (Exception ignore) {}
+                        }
                         pendingWebPermissionRequest = request;
                         ActivityCompat.requestPermissions(
                             MainActivity.this,
@@ -268,14 +273,33 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void grantWebCameraResources(PermissionRequest request) {
+        try {
+            List<String> granted = new ArrayList<>();
+            for (String res : request.getResources()) {
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(res)) {
+                    granted.add(res);
+                }
+            }
+            if (!granted.isEmpty()) {
+                request.grant(granted.toArray(new String[0]));
+            } else {
+                request.grant(request.getResources());
+            }
+        } catch (Exception e) {
+            try { request.grant(request.getResources()); } catch (Exception ignore) {}
+        }
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_PERMISSIONS && pendingWebPermissionRequest != null) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                pendingWebPermissionRequest.grant(pendingWebPermissionRequest.getResources());
+                grantWebCameraResources(pendingWebPermissionRequest);
             } else {
                 pendingWebPermissionRequest.deny();
+                Toast.makeText(this, "Izin kamera diperlukan untuk Face Recognition & Selfie Piket.", Toast.LENGTH_LONG).show();
             }
             pendingWebPermissionRequest = null;
         }

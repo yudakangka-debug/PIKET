@@ -309,13 +309,38 @@ textarea { resize: vertical; }
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1080px;
-  display: grid;
-  grid-template-columns: 1fr 1.1fr;
+  max-width: 480px;
+  display: block;
   background: rgba(255, 255, 255, 0.98);
-  border-radius: 26px;
+  border-radius: 24px;
   overflow: hidden;
-  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.auth-compact-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding-bottom: 6px;
+}
+.auth-compact-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--primary-dark);
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.auth-compact-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.auth-apk-footer {
+  text-align: center;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .auth-hero {
@@ -1332,6 +1357,8 @@ textarea { resize: vertical; }
 @media (max-width: 520px) {
   .month-pills-bar { grid-template-columns: repeat(4, 1fr); }
   .kpi-grid { grid-template-columns: 1fr; }
+  .auth-panel { padding: 24px 18px 20px; }
+  .face-stage, .selfie-stage { aspect-ratio: 3 / 4; }
 }
 
 /* ============================================================================
