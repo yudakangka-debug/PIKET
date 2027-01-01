@@ -28,7 +28,7 @@
     enrollPoseIndex: 0,
     pendingImportJadwal: [],
     selfieStream: null,
-    selfiePhotoDataUrl: '',
+    selfieVerified: false,
     absenGps: null,
     absenMap: null,
     absenMapLayers: null,
@@ -943,14 +943,14 @@
 
     if (btnStartCam) btnStartCam.disabled = !elig.eligible || Boolean(elig.myTodayAbsen);
     if (btnSubmit) {
-      const canSend = elig.eligible && !elig.myTodayAbsen && withinRadius && Boolean(state.selfiePhotoDataUrl);
+      const canSend = elig.eligible && !elig.myTodayAbsen && withinRadius && Boolean(state.selfieVerified);
       btnSubmit.disabled = !canSend;
-      if (elig.myTodayAbsen) btnSubmit.textContent = 'Sudah Tercatat Hadir Hari Ini ✓';
+      if (elig.myTodayAbsen) btnSubmit.textContent = `Tercatat ${elig.myTodayAbsen.status} Hari Ini ✓`;
       else if (!elig.eligible) btnSubmit.textContent = 'Terkunci — Bukan Jadwal Piket Anda Hari Ini';
       else if (!state.absenGps) btnSubmit.textContent = 'Menunggu Titik Lokasi GPS...';
       else if (!withinRadius) btnSubmit.textContent = `Di Luar Radius (${state.absenGps.distance} m > ${office.radius} m)`;
-      else if (!state.selfiePhotoDataUrl) btnSubmit.textContent = 'Ambil Foto Selfie Terlebih Dahulu';
-      else btnSubmit.textContent = `Kirim Absen Hadir Piket (${state.absenGps.distance} m ✓)`;
+      else if (!state.selfieVerified) btnSubmit.textContent = 'Klik "Verifikasi Selfie Sekarang" Terlebih Dahulu';
+      else btnSubmit.textContent = `Catat Hadir Piket (${state.absenGps.distance} m ✓ — Tanpa Upload Foto)`;
     }
   }
 
@@ -1054,16 +1054,16 @@
         audio: false
       });
       state.selfieStream = stream;
+      state.selfieVerified = false;
       const vid = $('#absen-video');
       vid.srcObject = stream;
       vid.hidden = false;
-      $('#absen-preview-img').hidden = true;
       await vid.play();
       $('#btn-snap-selfie').disabled = false;
-      $('#btn-retake-selfie').hidden = true;
-      $('#absen-cam-status').textContent = 'Kamera aktif! Hadap kamera lalu klik "Ambil Foto Selfie".';
+      $('#absen-cam-status').textContent = 'Kamera aktif! Hadap kamera lalu klik "Verifikasi Selfie Sekarang" (foto tidak akan diunggah).';
+      updateAbsenSubmitButtonState();
     } catch (err) {
-      toast(`Kamera selfie gagal dibuka: ${err.message}`, 'error');
+      toast(`Kamera verifikasi gagal dibuka: ${err.message}`, 'error');
     }
   }
 
@@ -1093,41 +1093,76 @@
   function captureSelfiePhoto() {
     const vid = $('#absen-video');
     if (!vid || !vid.videoWidth) return;
-    const maxW = 420;
-    const scale = Math.min(1, maxW / vid.videoWidth);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vid.videoWidth * scale);
-    canvas.height = Math.round(vid.videoHeight * scale);
-    const ctx = canvas.getContext('2d');
-    // Un-mirror capture agar teks watermark tidak terbalik
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-
-    const elig = getTodayScheduleEligibility();
-    const gpsLine = state.absenGps
-      ? `GPS: ${state.absenGps.lat.toFixed(5)}, ${state.absenGps.lng.toFixed(5)} (${state.absenGps.distance} m dari Kantor)`
-      : 'GPS: Menunggu koordinat';
-    const dataUrl = drawWatermarkedPhoto(canvas, [
-      `${state.user.nama_lengkap} • ${elig.myEntry ? elig.myEntry.regu_kelompok : elig.todayGroupLabel}`,
-      `${CFG.todayStr()} ${currentTimeHHMM()} WIB • ${state.settings.nama_instansi || 'KECAMATAN CIKANCUNG'}`,
-      gpsLine
-    ]);
-
-    state.selfiePhotoDataUrl = dataUrl;
+    // Hanya verifikasi live di browser — TIDAK menyimpan/mengunggah file foto ke database
+    state.selfieVerified = true;
     stopSelfieCamera();
-    const prev = $('#absen-preview-img');
-    prev.src = dataUrl;
-    prev.hidden = false;
-    vid.hidden = true;
     $('#btn-snap-selfie').disabled = true;
-    $('#btn-retake-selfie').hidden = false;
-    $('#absen-cam-status').textContent = 'Foto selfie siap! Klik "Kirim Absen Hadir Piket" di bawah.';
+    $('#absen-cam-status').textContent = 'Verifikasi selfie di tempat berhasil ✓ (foto tidak diunggah). Klik "Catat Hadir Piket" di bawah.';
+    toast('Verifikasi selfie berhasil! Silakan klik "Catat Hadir Piket".', 'success');
     updateAbsenSubmitButtonState();
   }
 
+  function absenStatusBadgeClass(st) {
+    if (st === 'Hadir' || st === 'Selesai Piket') return 'badge-emerald';
+    if (st === 'Tidak Hadir') return 'badge-danger';
+    if (st === 'Izin' || st === 'Sakit' || st === 'Dinas Luar') return 'badge-amber';
+    return 'badge-slate';
+  }
+
   function renderAbsenTable() {
+    const today = CFG.todayStr();
+    const kelNo = CFG.getKelompokForDate(today);
+    const grp = CFG.OFFICIAL_GROUPS.find((g) => g.kelompok === kelNo);
+    const canManage = state.user && (state.user.role === 'Admin' || state.user.role === 'Penanggung Jawab');
+
+    // 1. Render Daftar Hadir Kelompok Piket Hari Ini (Hadir vs Tidak Hadir / Belum Hadir)
+    const todayRows = state.jadwal.filter((j) => String(j.tanggal || '').slice(0, 10) === today);
+    const rosterToday = todayRows.length
+      ? todayRows.map((j) => ({ nama: j.petugas_nama, jabatan: j.jabatan_unit || 'STAFF', kelompok: j.regu_kelompok || `Kelompok ${kelNo}`, user_id: j.petugas_id || '' }))
+      : (grp ? grp.members.map((m) => ({ nama: m.nama, jabatan: m.jabatan, kelompok: grp.label, user_id: '' })) : []);
+
+    const absenTodayList = (state.absen || []).filter((a) => String(a.tanggal || '').slice(0, 10) === today);
+    let hadirCount = 0;
+
+    const todayTitle = $('#absen-today-group-title');
+    if (todayTitle) todayTitle.textContent = `Daftar Hadir ${grp ? grp.label : `Kelompok ${kelNo}`} — ${REP.formatDateIndo(today)}`;
+
+    const tbodyToday = $('#tbody-absen-today');
+    if (tbodyToday) {
+      tbodyToday.innerHTML = rosterToday.length
+        ? rosterToday.map((m, idx) => {
+            const rec = absenTodayList.find((a) => String(a.nama_petugas || '').trim().toUpperCase() === m.nama.trim().toUpperCase());
+            const statusText = rec ? rec.status : 'Belum Hadir';
+            if (statusText === 'Hadir' || statusText === 'Selesai Piket') hadirCount++;
+            return `
+              <tr>
+                <td><strong>${idx + 1}</strong></td>
+                <td><div class="cell-main">${REP.escHtml(m.nama)}</div></td>
+                <td>${REP.escHtml(m.jabatan)}</td>
+                <td><span class="badge ${absenStatusBadgeClass(statusText)}">${REP.escHtml(statusText)}</span></td>
+                <td>
+                  ${rec
+                    ? `<div class="cell-main">${REP.escHtml(rec.waktu_masuk || '-')}${rec.waktu_pulang ? ` – ${REP.escHtml(rec.waktu_pulang)}` : ''}</div>
+                       <div class="cell-sub">${rec.lat && rec.lng ? `${REP.escHtml(rec.jarak_meter)} m dari kantor` : (rec.catatan || '-')}</div>`
+                    : '<span class="muted">-</span>'}
+                </td>
+                <td class="text-right">
+                  ${canManage
+                    ? `<div class="action-btns">
+                        <button type="button" class="btn btn-danger btn-xs" data-mark-absen="Tidak Hadir" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">Tidak Hadir</button>
+                        <button type="button" class="btn btn-outline btn-xs" data-mark-absen="Izin" data-mark-nama="${REP.escHtml(m.nama)}" data-mark-jab="${REP.escHtml(m.jabatan)}" data-mark-kel="${REP.escHtml(m.kelompok)}">Izin</button>
+                      </div>`
+                    : '<span class="muted">-</span>'}
+                </td>
+              </tr>
+            `;
+          }).join('')
+        : '<tr><td colspan="6" class="empty-state">Tidak ada jadwal kelompok hari ini.</td></tr>';
+    }
+    const todaySum = $('#absen-today-summary');
+    if (todaySum) todaySum.textContent = `${hadirCount} / ${rosterToday.length} Hadir`;
+
+    // 2. Render Riwayat Rekap Daftar Hadir (Tanpa Kolom Foto)
     const fDate = $('#absen-filter-date') ? $('#absen-filter-date').value : '';
     const q = ($('#absen-search') ? $('#absen-search').value : '').toLowerCase();
     const isAdmin = state.user && state.user.role === 'Admin';
@@ -1135,7 +1170,7 @@
     const list = (state.absen || []).filter((a) => {
       if (fDate && String(a.tanggal || '').slice(0, 10) !== fDate) return false;
       if (q) {
-        const hay = `${a.nama_petugas} ${a.kelompok} ${a.jabatan} ${a.catatan}`.toLowerCase();
+        const hay = `${a.nama_petugas} ${a.kelompok} ${a.jabatan} ${a.status} ${a.catatan}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1147,27 +1182,22 @@
       ? list.map((a) => `
         <tr>
           <td>
-            ${a.foto_selfie
-              ? `<img class="thumb-photo" src="${a.foto_selfie}" alt="Selfie" data-preview-photo="${REP.escHtml(a.id)}" data-preview-type="absen" title="Klik untuk memperbesar selfie"/>`
-              : '<span class="muted">-</span>'}
-          </td>
-          <td>
             <div class="cell-main">${REP.escHtml(a.tanggal)}</div>
-            <div class="cell-sub">Masuk: ${REP.escHtml(a.waktu_masuk)} • Pulang: ${REP.escHtml(a.waktu_pulang || '-')}</div>
+            <div class="cell-sub">Masuk: ${REP.escHtml(a.waktu_masuk || '-')} • Pulang: ${REP.escHtml(a.waktu_pulang || '-')}</div>
           </td>
           <td>
             <div class="cell-main">${REP.escHtml(a.nama_petugas)}</div>
             <div class="cell-sub">${REP.escHtml(a.jabatan || 'STAFF')}</div>
           </td>
-          <td><span class="badge badge-emerald">${REP.escHtml(a.kelompok)}</span></td>
+          <td><span class="badge badge-teal">${REP.escHtml(a.kelompok)}</span></td>
+          <td><span class="badge ${absenStatusBadgeClass(a.status)}">${REP.escHtml(a.status)}</span></td>
           <td>
-            <div class="cell-main">${REP.escHtml(a.jarak_meter)} m dari kantor</div>
-            ${a.lat && a.lng ? `<a class="gps-link-chip" href="https://www.google.com/maps?q=${encodeURIComponent(a.lat + ',' + a.lng)}" target="_blank" rel="noopener">📍 ${REP.escHtml(a.lat)}, ${REP.escHtml(a.lng)}</a>` : ''}
+            ${a.lat && a.lng
+              ? `<div class="cell-main">${REP.escHtml(a.jarak_meter)} m dari kantor</div>
+                 <a class="gps-link-chip" href="https://www.google.com/maps?q=${encodeURIComponent(a.lat + ',' + a.lng)}" target="_blank" rel="noopener">📍 ${REP.escHtml(a.lat)}, ${REP.escHtml(a.lng)}</a>`
+              : '<span class="muted">-</span>'}
           </td>
-          <td>
-            <span class="badge ${a.status === 'Selesai Piket' ? 'badge-blue' : 'badge-teal'}">${REP.escHtml(a.status)}</span>
-            ${a.catatan ? `<div class="cell-sub">${REP.escHtml(a.catatan)}</div>` : ''}
-          </td>
+          <td>${REP.escHtml(a.catatan || '-')}</td>
           <td class="text-right">
             <div class="action-btns">
               ${isAdmin ? `<button type="button" class="btn btn-danger btn-xs" data-del-absen="${REP.escHtml(a.id)}">Hapus</button>` : '<span class="muted">-</span>'}
@@ -1175,7 +1205,7 @@
           </td>
         </tr>
       `).join('')
-      : '<tr><td colspan="7" class="empty-state">Belum ada data kehadiran piket pada filter ini.</td></tr>';
+      : '<tr><td colspan="7" class="empty-state">Belum ada riwayat kehadiran piket pada filter ini.</td></tr>';
   }
 
   /* ==========================================================================
@@ -1555,15 +1585,10 @@
       REP.printOfficialReport(ds, state.settings, state.user);
     });
 
-    // === DAFTAR HADIR (SELFIE + 100M GEOFENCING) ===
+    // === DAFTAR HADIR (VERIFIKASI SELFIE TANPA UPLOAD FOTO + 100M GEOFENCING) ===
     $('#btn-refresh-gps').addEventListener('click', refreshAbsenGPS);
     $('#btn-start-selfie').addEventListener('click', startSelfieCamera);
     $('#btn-snap-selfie').addEventListener('click', captureSelfiePhoto);
-    $('#btn-retake-selfie').addEventListener('click', () => {
-      state.selfiePhotoDataUrl = '';
-      startSelfieCamera();
-      updateAbsenSubmitButtonState();
-    });
     $('#btn-submit-absen').addEventListener('click', async () => {
       const elig = getTodayScheduleEligibility();
       const office = getOfficeGeoConfig();
@@ -1571,7 +1596,7 @@
       if (!state.absenGps || state.absenGps.distance > office.radius) {
         return toast(`Anda berada di luar radius ${office.radius} meter dari Kantor Kecamatan Cikancung.`, 'error');
       }
-      if (!state.selfiePhotoDataUrl) return toast('Ambil foto selfie terlebih dahulu.', 'error');
+      if (!state.selfieVerified) return toast('Lakukan verifikasi kamera selfie di tempat terlebih dahulu.', 'error');
 
       const btn = $('#btn-submit-absen');
       btn.disabled = true;
@@ -1583,17 +1608,17 @@
           lng: state.absenGps.lng,
           jarak_meter: state.absenGps.distance,
           akurasi_gps: state.absenGps.accuracy,
-          foto_selfie: state.selfiePhotoDataUrl,
+          selfie_verified: true,
           catatan: $('#absen-catatan').value.trim()
         });
         if (!res.ok) {
-          toast(res.error || 'Gagal menyimpan absen.', 'error');
+          toast(res.error || 'Gagal menyimpan kehadiran.', 'error');
           updateAbsenSubmitButtonState();
           return;
         }
-        state.selfiePhotoDataUrl = '';
+        state.selfieVerified = false;
         $('#absen-catatan').value = '';
-        toast('Absen kehadiran selfie berhasil tercatat!', 'success');
+        toast('Kehadiran Anda berhasil tercatat (Hadir ✓ — tanpa upload foto)!', 'success');
         await enterApp();
       } catch (err) {
         toast(err.message, 'error');
@@ -2087,7 +2112,23 @@
       const btn = e.target.closest('button');
       if (!btn) return;
 
-      if (btn.dataset.delAbsen) {
+      if (btn.dataset.markAbsen) {
+        const st = btn.dataset.markAbsen;
+        const nama = btn.dataset.markNama;
+        const ket = prompt(`Catatan untuk ${nama} (${st}):`, st === 'Izin' ? 'Izin berhalangan hadir' : 'Tidak hadir piket');
+        if (ket === null) return;
+        const res = await API.call('mark_absen_status', {
+          tanggal: CFG.todayStr(),
+          nama_petugas: nama,
+          jabatan: btn.dataset.markJab || 'STAFF',
+          kelompok: btn.dataset.markKel || '-',
+          status: st,
+          catatan: ket.trim()
+        });
+        if (!res.ok) return toast(res.error, 'error');
+        toast(`${nama} ditandai ${st}.`, 'success');
+        await enterApp();
+      } else if (btn.dataset.delAbsen) {
         if (!confirm('Hapus data kehadiran ini?')) return;
         const res = await API.call('delete_absen', { id: btn.dataset.delAbsen });
         if (!res.ok) return toast(res.error, 'error');

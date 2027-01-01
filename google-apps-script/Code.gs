@@ -252,9 +252,11 @@ function doPost(e) {
       case 'delete_jadwal':
         return jsonResponse_(handleDeleteJadwal_(currentUser, payload));
 
-      // --- DAFTAR HADIR (ABSEN SELFIE + GEOFENCING 100M) ---
+      // --- DAFTAR HADIR (HADIR / TIDAK HADIR + VERIFIKASI SELFIE & GEOFENCING 100M, TANPA UPLOAD FOTO) ---
       case 'create_absen':
         return jsonResponse_(handleCreateAbsen_(currentUser, payload));
+      case 'mark_absen_status':
+        return jsonResponse_(handleMarkAbsenStatus_(currentUser, payload));
       case 'checkout_absen':
         return jsonResponse_(handleCheckoutAbsen_(currentUser, payload));
       case 'delete_absen':
@@ -813,10 +815,9 @@ function handleCreateAbsen_(user, payload) {
     return { ok: false, error: 'Posisi Anda berada ' + dist + ' meter dari Kantor Kecamatan Cikancung (melebihi batas radius ' + maxRadius + ' meter).' };
   }
 
-  // 4. Wajib foto selfie
-  const foto = String(payload.foto_selfie || '');
-  if (!foto || foto.indexOf('data:image/') !== 0) {
-    return { ok: false, error: 'Foto selfie kehadiran wajib diambil terlebih dahulu.' };
+  // 4. Verifikasi selfie dilakukan di perangkat tanpa mengunggah foto ke database
+  if (!payload.selfie_verified) {
+    return { ok: false, error: 'Silakan lakukan verifikasi kamera selfie di tempat terlebih dahulu.' };
   }
 
   const now = nowIso_();
@@ -833,7 +834,7 @@ function handleCreateAbsen_(user, payload) {
     lng: String(lng.toFixed(6)),
     jarak_meter: dist,
     akurasi_gps: Math.round(Number(payload.akurasi_gps || 0)),
-    foto_selfie: foto.slice(0, 48000),
+    foto_selfie: 'SELFIE_VERIFIED',
     status: 'Hadir',
     catatan: String(payload.catatan || '').trim(),
     created_at: now,
@@ -841,12 +842,60 @@ function handleCreateAbsen_(user, payload) {
   };
 
   appendObject_(SHEETS.ABSEN, item);
-  // Sinkronkan juga status tugas pada baris Jadwal_Piket hari ini menjadi "Hadir / Bertugas"
   try {
     updateObjectById_(SHEETS.JADWAL, mySchedule.id, { status_tugas: 'Hadir / Bertugas', updated_at: now });
   } catch (ignore) {}
 
-  logActivity_(user, 'ABSEN_MASUK', 'Daftar_Hadir', 'Absen hadir selfie (' + item.kelompok + ', jarak ' + dist + 'm dari kantor)', 'SELFIE_GPS');
+  logActivity_(user, 'ABSEN_HADIR', 'Daftar_Hadir', 'Tercatat Hadir (' + item.kelompok + ', jarak ' + dist + 'm dari kantor)', 'SELFIE_GPS');
+  return { ok: true, item: item };
+}
+
+function handleMarkAbsenStatus_(user, payload) {
+  if (!canManageSchedule_(user)) {
+    return { ok: false, error: 'Hanya Admin atau Penanggung Jawab yang dapat mencatat status Tidak Hadir / Izin.' };
+  }
+  const tanggal = String(payload.tanggal || todayStr_());
+  const namaPetugas = String(payload.nama_petugas || '').trim();
+  const statusVal = String(payload.status || 'Tidak Hadir');
+  if (!namaPetugas) return { ok: false, error: 'Nama petugas wajib diisi.' };
+
+  const existing = readSheetAsObjects_(SHEETS.ABSEN).find(function (a) {
+    return String(a.tanggal || '').slice(0, 10) === tanggal &&
+      String(a.nama_petugas || '').trim().toUpperCase() === namaPetugas.toUpperCase();
+  });
+
+  const now = nowIso_();
+  let item;
+  if (existing) {
+    item = updateObjectById_(SHEETS.ABSEN, existing.id, {
+      status: statusVal,
+      catatan: String(payload.catatan || existing.catatan || ''),
+      updated_at: now
+    });
+  } else {
+    item = {
+      id: generateId_('ABS'),
+      tanggal: tanggal,
+      waktu_masuk: statusVal === 'Hadir' ? timeStr_() : '-',
+      waktu_pulang: '',
+      kelompok: String(payload.kelompok || '-'),
+      user_id: String(payload.user_id || ''),
+      nama_petugas: namaPetugas,
+      jabatan: String(payload.jabatan || 'STAFF'),
+      lat: '',
+      lng: '',
+      jarak_meter: 0,
+      akurasi_gps: 0,
+      foto_selfie: '',
+      status: statusVal,
+      catatan: String(payload.catatan || 'Dicatat oleh ' + user.nama_lengkap).trim(),
+      created_at: now,
+      updated_at: now
+    };
+    appendObject_(SHEETS.ABSEN, item);
+  }
+
+  logActivity_(user, 'MARK_ABSEN', 'Daftar_Hadir', namaPetugas + ' ditandai ' + statusVal + ' (' + tanggal + ')', 'SESSION');
   return { ok: true, item: item };
 }
 

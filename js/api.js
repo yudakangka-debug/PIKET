@@ -485,14 +485,48 @@ window.SIPIKET_API = (() => {
           lng: String(payload.lng || ''),
           jarak_meter: Number(payload.jarak_meter || 0),
           akurasi_gps: Number(payload.akurasi_gps || 0),
-          foto_selfie: payload.foto_selfie || '',
+          foto_selfie: 'SELFIE_VERIFIED',
           status: 'Hadir',
           catatan: payload.catatan || '',
           created_at: now,
           updated_at: now
         };
         db.absen.unshift(item);
-        addDemoLog(db, currentUser, 'ABSEN_MASUK', 'Daftar_Hadir', `Absen selfie (${item.kelompok}, ${item.jarak_meter}m)`, 'SELFIE_GPS');
+        addDemoLog(db, currentUser, 'ABSEN_HADIR', 'Daftar_Hadir', `Tercatat Hadir (${item.kelompok}, ${item.jarak_meter}m)`, 'SELFIE_GPS');
+        saveDemoDb(db);
+        return { ok: true, item };
+      }
+
+      case 'mark_absen_status': {
+        if (!canVerify) return { ok: false, error: 'Hanya Admin atau Penanggung Jawab yang dapat mencatat status Tidak Hadir.' };
+        db.absen = db.absen || [];
+        const tgl = payload.tanggal || CFG.todayStr();
+        const idx = db.absen.findIndex((a) => String(a.tanggal).slice(0, 10) === tgl && String(a.nama_petugas).toUpperCase() === String(payload.nama_petugas || '').toUpperCase());
+        if (idx >= 0) {
+          db.absen[idx] = { ...db.absen[idx], status: payload.status || 'Tidak Hadir', catatan: payload.catatan || db.absen[idx].catatan, updated_at: now };
+          saveDemoDb(db);
+          return { ok: true, item: db.absen[idx] };
+        }
+        const item = {
+          id: genId('ABS'),
+          tanggal: tgl,
+          waktu_masuk: '-',
+          waktu_pulang: '',
+          kelompok: payload.kelompok || '-',
+          user_id: payload.user_id || '',
+          nama_petugas: payload.nama_petugas || '-',
+          jabatan: payload.jabatan || 'STAFF',
+          lat: '',
+          lng: '',
+          jarak_meter: 0,
+          akurasi_gps: 0,
+          foto_selfie: '',
+          status: payload.status || 'Tidak Hadir',
+          catatan: payload.catatan || `Dicatat oleh ${currentUser.nama_lengkap}`,
+          created_at: now,
+          updated_at: now
+        };
+        db.absen.unshift(item);
         saveDemoDb(db);
         return { ok: true, item };
       }

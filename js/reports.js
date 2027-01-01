@@ -241,29 +241,29 @@ window.SIPIKET_REPORTS = (() => {
     if (dataset.moduleType === 'gabungan' || dataset.moduleType === 'absen') {
       const absenList = dataset.absen || [];
       sections.push(`
-        <div class="print-section-title">DAFTAR HADIR PIKET — SELFIE &amp; VERIFIKASI RADIUS 100 M (${absenList.length} Kehadiran)</div>
+        <div class="print-section-title">DAFTAR HADIR PIKET — HADIR / TIDAK HADIR (${absenList.length} Catatan)</div>
         <table class="print-table">
           <thead>
             <tr>
               <th style="width:26px;">No</th>
-              <th style="width:65px;">Foto</th>
               <th style="width:92px;">Tgl / Jam</th>
               <th>Nama Petugas &amp; Jabatan</th>
               <th style="width:82px;">Kelompok</th>
-              <th style="width:125px;">Koordinat &amp; Jarak</th>
-              <th style="width:76px;">Status</th>
+              <th style="width:88px;">Status</th>
+              <th style="width:120px;">Verifikasi Lokasi</th>
+              <th>Catatan</th>
             </tr>
           </thead>
           <tbody>
             ${absenList.length ? absenList.map((a, idx) => `
               <tr>
                 <td>${idx + 1}</td>
-                <td style="text-align:center;">${a.foto_selfie ? `<img src="${a.foto_selfie}" style="width:54px; height:42px; object-fit:cover; border:1px solid #555;"/>` : '-'}</td>
                 <td>${escHtml(a.tanggal)}<br/>${escHtml(a.waktu_masuk)} - ${escHtml(a.waktu_pulang || '-')}</td>
                 <td><strong>${escHtml(a.nama_petugas)}</strong><br/><small>${escHtml(a.jabatan)}</small></td>
                 <td>${escHtml(a.kelompok)}</td>
-                <td>${escHtml(a.jarak_meter)} m dari kantor<br/><small>${escHtml(a.lat)}, ${escHtml(a.lng)}</small></td>
-                <td>${escHtml(a.status)}</td>
+                <td><strong>${escHtml(a.status)}</strong></td>
+                <td>${a.lat && a.lng ? `${escHtml(a.jarak_meter)} m dari kantor` : '-'}</td>
+                <td>${escHtml(a.catatan || '-')}</td>
               </tr>
             `).join('') : '<tr><td colspan="7" style="text-align:center;">Belum ada daftar hadir pada periode ini.</td></tr>'}
           </tbody>

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="css/style.css?v=2.3.0" />
+  <link rel="stylesheet" href="css/style.css?v=2.4.0" />
 </head>
 <body>
   <!-- Toast Notification Container -->
@@ -437,37 +437,36 @@
           </div>
 
           <div class="absen-grid">
-            <!-- Panel Kamera Selfie & Kirim Absen -->
+            <!-- Panel Kamera Verifikasi Selfie & Catat Hadir (Tanpa Upload Foto) -->
             <div class="card">
               <div class="card-header">
-                <h3>Absen Kehadiran Selfie Piket</h3>
+                <h3>Verifikasi Kehadiran Piket</h3>
                 <span class="badge badge-teal" id="absen-kelompok-badge">Kelompok -</span>
               </div>
 
               <div class="selfie-stage">
                 <video id="absen-video" autoplay muted playsinline></video>
-                <img id="absen-preview-img" class="selfie-preview" alt="Pratinjau Selfie" hidden />
+                <div class="face-scan-corners" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
                 <div class="face-hud-top">
                   <span class="face-pill" id="absen-gps-pill">GPS: Belum dicek</span>
                   <span class="face-pill face-pill-dark" id="absen-radius-pill">Radius: maks. 100 m</span>
                 </div>
                 <div class="face-hud-bottom" id="absen-cam-status">
-                  Klik "Buka Kamera Selfie" lalu cek GPS dalam radius 100 meter dari Kantor Kecamatan Cikancung.
+                  Buka kamera selfie untuk verifikasi kehadiran di tempat (hanya mencatat status Hadir/Tidak Hadir, foto tidak diunggah).
                 </div>
               </div>
 
               <div class="form-stack" style="margin-top:14px;">
                 <div class="btn-row">
-                  <button type="button" class="btn btn-outline" id="btn-start-selfie">Buka Kamera Selfie</button>
-                  <button type="button" class="btn btn-secondary" id="btn-snap-selfie" disabled>Ambil Foto Selfie</button>
-                  <button type="button" class="btn btn-outline btn-sm" id="btn-retake-selfie" hidden>Ulangi Foto</button>
+                  <button type="button" class="btn btn-outline" id="btn-start-selfie">Buka Kamera Verifikasi</button>
+                  <button type="button" class="btn btn-secondary" id="btn-snap-selfie" disabled>Verifikasi Selfie Sekarang</button>
                 </div>
                 <div class="form-group">
                   <label for="absen-catatan">Catatan Kehadiran (Opsional)</label>
                   <input type="text" id="absen-catatan" placeholder="Contoh: Siap bertugas di pos pelayanan utama" />
                 </div>
                 <button type="button" class="btn btn-primary btn-lg btn-block" id="btn-submit-absen" disabled>
-                  Kirim Absen Hadir Piket
+                  Catat Hadir Piket
                 </button>
                 <div id="absen-already-box" class="info-banner info-teal" hidden style="margin-bottom:0;">
                   <div id="absen-already-text"></div>
@@ -503,25 +502,48 @@
             </div>
           </div>
 
-          <!-- Tabel Rekap Daftar Hadir -->
+          <!-- Monitoring Status Kehadiran Kelompok Hari Ini (Hadir vs Tidak Hadir) -->
           <div class="card table-card">
             <div class="card-header">
-              <h3>Rekap Daftar Hadir Piket</h3>
+              <h3 id="absen-today-group-title">Daftar Hadir Kelompok Piket Hari Ini</h3>
+              <span class="badge badge-emerald" id="absen-today-summary">0 / 0 Hadir</span>
+            </div>
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>No</th>
+                    <th>Nama Petugas</th>
+                    <th>Jabatan</th>
+                    <th>Status Kehadiran</th>
+                    <th>Waktu &amp; Jarak GPS</th>
+                    <th class="text-right">Aksi (Admin / PJ)</th>
+                  </tr>
+                </thead>
+                <tbody id="tbody-absen-today"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tabel Riwayat Rekap Daftar Hadir -->
+          <div class="card table-card">
+            <div class="card-header">
+              <h3>Riwayat Daftar Hadir Piket</h3>
               <div class="filter-group" style="justify-content:flex-end;">
                 <input type="date" id="absen-filter-date" title="Filter tanggal (kosongkan untuk semua)" />
-                <input type="search" id="absen-search" placeholder="Cari nama petugas, kelompok..." />
+                <input type="search" id="absen-search" placeholder="Cari nama petugas, kelompok, status..." />
               </div>
             </div>
             <div class="table-responsive">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Foto Selfie</th>
                     <th>Tanggal &amp; Jam</th>
                     <th>Petugas &amp; Jabatan</th>
                     <th>Kelompok</th>
-                    <th>Lokasi &amp; Jarak GPS</th>
-                    <th>Status</th>
+                    <th>Status Kehadiran</th>
+                    <th>Verifikasi Lokasi (Radius)</th>
+                    <th>Catatan</th>
                     <th class="text-right">Aksi</th>
                   </tr>
                 </thead>
@@ -1454,10 +1476,10 @@
   <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.3/dist/jspdf.plugin.autotable.min.js"></script>
 
   <!-- Application Scripts -->
-  <script defer src="js/config.js?v=2.3.0"></script>
-  <script defer src="js/api.js?v=2.3.0"></script>
-  <script defer src="js/face-auth.js?v=2.3.0"></script>
-  <script defer src="js/reports.js?v=2.3.0"></script>
-  <script defer src="js/app.js?v=2.3.0"></script>
+  <script defer src="js/config.js?v=2.4.0"></script>
+  <script defer src="js/api.js?v=2.4.0"></script>
+  <script defer src="js/face-auth.js?v=2.4.0"></script>
+  <script defer src="js/reports.js?v=2.4.0"></script>
+  <script defer src="js/app.js?v=2.4.0"></script>
 </body>
 </html>
