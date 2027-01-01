@@ -116,20 +116,43 @@ window.SIPIKET_API = (() => {
    */
   async function remoteCall(action, payload = {}) {
     const url = getGasUrl();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec/i.test(url)) {
+      throw new Error('Format URL salah. Pastikan Anda memasukkan URL Web App Apps Script yang diawali https://script.google.com/macros/s/... dan berakhiran /exec (bukan link Google Sheet).');
+    }
+
     const session = getSession();
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action,
-        payload,
-        token: session ? session.token : ''
-      })
-    });
+    let res;
+    if (action === 'bootstrap_status') {
+      const sep = url.includes('?') ? '&' : '?';
+      res = await fetch(`${url}${sep}action=bootstrap_status&t=${Date.now()}`, {
+        method: 'GET',
+        redirect: 'follow'
+      });
+    } else {
+      res = await fetch(url, {
+        method: 'POST',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action,
+          payload,
+          token: session ? session.token : ''
+        })
+      });
+    }
+
     if (!res.ok) {
       throw new Error(`HTTP ${res.status}: Gagal menghubungi Google Apps Script.`);
     }
-    const data = await res.json();
+
+    const text = await res.text();
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error('Respons dari Google Apps Script bukan JSON (biasanya karena akses Deployment belum diatur ke "Siapa saja / Anyone" atau versi deployment belum diperbarui).');
+    }
+
     if (!data.ok && data.code === 'UNAUTHORIZED') {
       setSession(null);
     }
